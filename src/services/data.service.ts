@@ -165,6 +165,7 @@ export const dataService = {
     if (s.currency !== undefined) patch.currency = s.currency
     if (s.taxRate !== undefined) patch.tax_percentage = s.taxRate
     if (s.serviceRate !== undefined) patch.service_percentage = s.serviceRate
+    if (s.businessType !== undefined) patch.business_type = s.businessType
     if (s.receiptNote !== undefined) patch.receipt_footer = s.receiptNote.trim()
     if (s.lowStockThreshold !== undefined) patch.minimum_stock_threshold = s.lowStockThreshold
     if (s.transactionNumberFormat !== undefined) patch.transaction_number_format = s.transactionNumberFormat.trim()

@@ -38,9 +38,10 @@ test('akses: halaman terlindungi memaksa masuk; kredensial salah ditolak', async
 
 test('pemilik: onboarding membuat toko berisi produk contoh; sesi bertahan setelah refresh', async ({ page }) => {
   await login(page, users().owner)
-  await expect(page.getByText('Buat toko pertama Anda')).toBeVisible()
+  await expect(page.getByText('Siapkan usaha Anda')).toBeVisible()
   await page.getByRole('button', { name: 'Buat Toko' }).click()
   await expect(page.getByText('Nama usaha wajib diisi.')).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Toko.*Sembako/ })).toHaveAttribute('aria-checked', 'true') // bawaan
   await page.getByLabel('Nama usaha').fill('Toko Uji')
   await page.getByLabel('Nama toko / cabang').fill('Cabang Uji')
   await page.getByLabel(/produk contoh/).check()
@@ -294,11 +295,16 @@ test('pemilik: laporan dan ringkasan memakai data database (refund tidak dihitun
 
 test('isolasi: pengguna organisasi lain tidak melihat data toko ini', async ({ page }) => {
   await login(page, users().other)
-  await expect(page.getByText('Buat toko pertama Anda')).toBeVisible()
+  await expect(page.getByText('Siapkan usaha Anda')).toBeVisible()
+  await page.getByRole('radio', { name: /Kafe/ }).click()
+  await expect(page.getByRole('radio', { name: /Kafe/ })).toHaveAttribute('aria-checked', 'true')
   await page.getByLabel('Nama usaha').fill('Usaha Lain')
-  await page.getByLabel('Nama toko / cabang').fill('Toko Lain')
+  await page.getByLabel('Nama outlet / cabang').fill('Toko Lain')
   await page.getByRole('button', { name: 'Buat Toko' }).click()
   await expect(page.getByRole('heading', { name: 'Ringkasan', level: 1 })).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText('Kafe', { exact: true }).first()).toBeVisible() // jenis usaha dari onboarding tersimpan
+  await page.goto('/pengaturan')
+  await expect(page.getByLabel('Biaya Layanan (%)')).toHaveValue('5') // kafe mulai dengan layanan 5%
   await page.goto('/produk')
   await expect(page.getByText('Belum ada produk')).toBeVisible()
   await page.goto('/transaksi')
@@ -310,4 +316,28 @@ test('isolasi: pengguna organisasi lain tidak melihat data toko ini', async ({ p
   await logout(page)
   await page.goto('/produk')
   await expect(page.getByText('Masuk ke NEXTPOS')).toBeVisible()
+})
+
+test('pemilik: ganti jenis usaha di Pengaturan mengubah biaya layanan di kasir dan bertahan setelah muat ulang', async ({ page }) => {
+  await login(page, users().owner)
+  await page.goto('/pengaturan')
+  await expect(page.getByLabel('Biaya Layanan (%)')).toHaveCount(0) // toko: tanpa layanan
+  await page.getByRole('radio', { name: /Kafe/ }).click()
+  await page.getByRole('button', { name: 'Ganti Jenis Usaha' }).click()
+  await expect(page.getByText('Jenis usaha: Kafe.')).toBeVisible()
+  await expect(page.getByLabel('Biaya Layanan (%)')).toHaveValue('5')
+  await page.goto('/kasir')
+  await tambah(page, 'Aqua 600ml')
+  await expect(page.getByTestId('layanan')).toBeVisible() // layanan 5% tampil di keranjang
+  await page.reload()
+  await expect(page.getByTestId('produk-kartu').first()).toBeVisible()
+  await page.goto('/pengaturan')
+  await expect(page.getByRole('radio', { name: /Kafe/ })).toHaveAttribute('aria-checked', 'true') // tersimpan di database
+  // kembali ke toko: layanan hilang
+  await page.getByRole('radio', { name: /Toko.*Sembako/ }).click()
+  await page.getByRole('button', { name: 'Ganti Jenis Usaha' }).click()
+  await expect(page.getByLabel('Biaya Layanan (%)')).toHaveCount(0)
+  await page.goto('/kasir')
+  await tambah(page, 'Aqua 600ml')
+  await expect(page.getByTestId('layanan')).toHaveCount(0)
 })

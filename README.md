@@ -14,7 +14,7 @@ npm run build      # tsc -b && vite build
 npm run lint
 npx playwright install chromium   # sekali saja
 npm test           # 77 uji E2E + aksesibilitas, mode demo (terang dan gelap)
-npm run test:db    # 24 uji skema/RLS/RPC (PGlite, tanpa jaringan)
+npm run test:db    # 27 uji skema/RLS/RPC (PGlite, tanpa jaringan)
 ```
 
 ### Konfigurasi Supabase
@@ -66,7 +66,8 @@ e2e/            Playwright: nextpos, redesign, fnb, a11y
 
 **Mode Supabase**
 
-- Fitur khusus F&B yang belum punya tabel (meja, dapur, pesanan tersimpan, absensi, nominal bebas, catatan item) **disembunyikan**; hanya tersedia di mode demo.
+- **Jenis usaha** (Toko / Sembako, Kafe, Restoran) dipilih saat onboarding dan bisa diganti pemilik/admin di Pengaturan. Kafe/restoran mendapat biaya layanan (bawaan 5%, dihitung server saat checkout) dan produk contoh yang sesuai; toko selalu tanpa layanan.
+- Fitur F&B yang belum punya tabel (meja, dapur, pesanan tersimpan, absensi, nominal bebas, catatan item, tipe pesanan) **disembunyikan**; hanya tersedia di mode demo.
 - Undangan anggota lewat email membutuhkan Edge Function; saat ini anggota harus mendaftar lebih dulu, lalu ditambahkan berdasarkan email.
 - Konkurensi sungguhan (banyak kasir bersamaan) dijaga kunci baris dan advisory lock di RPC `checkout`, tetapi belum diuji beban.
 - Daftar transaksi memuat 300 terbaru; refund di UI hanya penuh (RPC mendukung parsial). Pembayaran kartu/QRIS tetap pencatatan manual, bukan gateway.

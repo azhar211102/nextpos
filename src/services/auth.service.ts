@@ -1,4 +1,5 @@
 import { sb } from '@/lib/supabase'
+import type { BusinessType } from '@/types'
 import { unwrap, type DbRole } from './mappers'
 
 export interface Membership {
@@ -52,8 +53,8 @@ export const authService = {
     return out
   },
 
-  async createOrganization(orgName: string, storeName: string): Promise<string> {
-    const r = unwrap(await sb().rpc('create_organization', { p_org_name: orgName, p_store_name: storeName })) as { store_id: string }
+  async createOrganization(orgName: string, storeName: string, businessType: BusinessType): Promise<string> {
+    const r = unwrap(await sb().rpc('create_organization', { p_org_name: orgName, p_store_name: storeName, p_business_type: businessType })) as { store_id: string }
     return r.store_id
   },
 

@@ -72,15 +72,14 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-[900px]">
-      <PageHeader title="Pengaturan" description="Informasi toko dan aturan transaksi. Tersimpan di LocalStorage perangkat ini." />
+      <PageHeader title="Pengaturan" description={REMOTE ? 'Informasi toko dan aturan transaksi. Tersimpan di database dan berlaku di semua perangkat.' : 'Informasi toko dan aturan transaksi. Tersimpan di LocalStorage perangkat ini.'} />
       <form onSubmit={save} noValidate className="flex flex-col gap-4">
-        {REMOTE ? null : (
         <Panel title="Jenis Usaha">
           <div role="radiogroup" aria-label="Jenis usaha" className="grid gap-3 sm:grid-cols-3">
             {([
-              ['toko', 'Toko / Sembako', 'Barcode, stok barang, tanpa meja.', Store],
-              ['kafe', 'Kafe', 'Meja, pesanan ke dapur, biaya layanan.', Coffee],
-              ['resto', 'Restoran', 'Denah meja bertingkat, dapur, tagihan.', Utensils],
+              ['toko', 'Toko / Sembako', REMOTE ? 'Barcode, stok barang, tanpa biaya layanan.' : 'Barcode, stok barang, tanpa meja.', Store],
+              ['kafe', 'Kafe', REMOTE ? 'Menu minuman dan makanan, biaya layanan.' : 'Meja, pesanan ke dapur, biaya layanan.', Coffee],
+              ['resto', 'Restoran', REMOTE ? 'Menu makanan dan minuman, biaya layanan.' : 'Denah meja bertingkat, dapur, tagihan.', Utensils],
             ] as const).map(([id, label, hint, Icon]) => (
               <button key={id} type="button" role="radio" aria-checked={saved.businessType === id} onClick={() => saved.businessType !== id && setPendingType(id)}
                 className={cn('press flex flex-col items-start gap-2 rounded-lg border p-4 text-left', saved.businessType === id ? 'border-primary bg-accent ring-1 ring-primary' : 'border-border hover:bg-secondary')}>
@@ -89,8 +88,8 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
+          {REMOTE && <p className="mt-3 text-xs text-muted-foreground">Kafe dan restoran memakai biaya layanan. Denah meja, layar dapur, dan pesanan tersimpan belum tersedia di versi online.</p>}
         </Panel>
-      )}
 
         {REMOTE && <LogoPanel />}
 
@@ -172,7 +171,29 @@ export default function SettingsPage() {
       </Panel>
       )}
 
-      <Dialog open={!!pendingType} onOpenChange={(o) => !o && setPendingType(null)}>
+      <Dialog open={REMOTE && !!pendingType} onOpenChange={(o) => !o && setPendingType(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ganti jenis usaha ke {pendingType ? BUSINESS_LABEL[pendingType] : ''}?</DialogTitle>
+            <DialogDescription>
+              Produk, stok, dan transaksi Anda tidak berubah. {pendingType && isFnb(pendingType)
+                ? (saved.serviceRate > 0 ? 'Biaya layanan yang sudah diatur tetap dipakai.' : 'Biaya layanan 5% diterapkan pada transaksi berikutnya; bisa diubah di bawah.')
+                : 'Biaya layanan dihapus karena toko/sembako tidak memakainya.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" className="h-10" onClick={() => setPendingType(null)}>Batal</Button>
+            <Button className="h-10 font-semibold" onClick={async () => {
+              if (!pendingType) return
+              const rate = isFnb(pendingType) ? (saved.serviceRate > 0 ? saved.serviceRate : 5) : 0
+              const ok = await act(updateSettings({ businessType: pendingType, serviceRate: rate }), `Jenis usaha: ${BUSINESS_LABEL[pendingType]}.`)
+              if (ok !== false) setD((x) => ({ ...x, serviceRate: String(rate) }))
+              setPendingType(null)
+            }}>Ganti Jenis Usaha</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!REMOTE && !!pendingType} onOpenChange={(o) => !o && setPendingType(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Ganti jenis usaha ke {pendingType ? BUSINESS_LABEL[pendingType] : ''}?</DialogTitle>

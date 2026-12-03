@@ -1,10 +1,23 @@
 import { useState } from 'react'
-import { LoaderCircle } from 'lucide-react'
+import { Coffee, LoaderCircle, Store, Utensils } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import type { BusinessType } from '@/types'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/store/useAuth'
+
+const TYPES = [
+  { id: 'toko', label: 'Toko / Sembako', hint: 'Barcode, stok barang', Icon: Store },
+  { id: 'kafe', label: 'Kafe', hint: 'Menu, biaya layanan', Icon: Coffee },
+  { id: 'resto', label: 'Restoran', hint: 'Menu, biaya layanan', Icon: Utensils },
+] as const satisfies readonly { id: BusinessType; label: string; hint: string; Icon: unknown }[]
+const PLACEHOLDER: Record<BusinessType, { org: string; store: string }> = {
+  toko: { org: 'mis. Toko Makmur Jaya', store: 'mis. Cabang Utama' },
+  kafe: { org: 'mis. Kopi Senja', store: 'mis. Outlet Braga' },
+  resto: { org: 'mis. Rumah Makan Selera', store: 'mis. Outlet Pusat' },
+}
 
 function Shell({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
@@ -113,6 +126,7 @@ export function LoginPage() {
 /** Pengguna baru yang belum punya toko. */
 export function OnboardingPage() {
   const { createStore, signOut, userName } = useAuth()
+  const [type, setType] = useState<BusinessType>('toko')
   const [org, setOrg] = useState('')
   const [store, setStore] = useState('')
   const [demo, setDemo] = useState(false)
@@ -129,19 +143,33 @@ export function OnboardingPage() {
     setErrors(er); setFormError('')
     if (Object.keys(er).length) return
     setBusy(true)
-    const err = await createStore(org, store, demo)
+    const err = await createStore(org, store, type, demo)
     if (err) setFormError(err)
     setBusy(false)
   }
 
   return (
-    <Shell title="Buat toko pertama Anda" subtitle={`Halo${userName ? `, ${userName}` : ''}. Anda akan menjadi Pemilik toko ini dan bisa mengundang kasir nanti.`}>
+    <Shell title="Siapkan usaha Anda" subtitle={`Halo${userName ? `, ${userName}` : ''}. Anda akan menjadi Pemilik dan bisa menambahkan kasir nanti.`}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <Field id="ob-org" label="Nama usaha" placeholder="mis. Toko Makmur Jaya" value={org} error={errors.org} onChange={(e) => setOrg(e.target.value)} />
-        <Field id="ob-store" label="Nama toko / cabang" placeholder="mis. Cabang Utama" value={store} error={errors.store} onChange={(e) => setStore(e.target.value)} />
+        <div role="radiogroup" aria-label="Jenis usaha" className="flex flex-col gap-2">
+          <span className="text-sm font-medium">Jenis usaha</span>
+          <div className="grid grid-cols-3 gap-2">
+            {TYPES.map(({ id, label, hint, Icon }) => (
+              <button key={id} type="button" role="radio" aria-checked={type === id} onClick={() => setType(id)}
+                className={cn('press flex flex-col items-start gap-1.5 rounded-lg border p-3 text-left', type === id ? 'border-primary bg-accent ring-1 ring-primary' : 'border-border hover:bg-secondary')}>
+                <Icon className={cn('size-5', type === id ? 'text-sky' : 'text-muted-foreground')} aria-hidden />
+                <span className="text-[13px] font-semibold leading-tight">{label}</span>
+                <span className="text-[11px] leading-snug text-muted-foreground">{hint}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">Bisa diubah nanti di Pengaturan.</p>
+        </div>
+        <Field id="ob-org" label="Nama usaha" placeholder={PLACEHOLDER[type].org} value={org} error={errors.org} onChange={(e) => setOrg(e.target.value)} />
+        <Field id="ob-store" label={type === 'toko' ? 'Nama toko / cabang' : 'Nama outlet / cabang'} placeholder={PLACEHOLDER[type].store} value={store} error={errors.store} onChange={(e) => setStore(e.target.value)} />
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5 size-4" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
-          <span>Isi dengan 10 produk contoh agar bisa langsung mencoba kasir. Bisa dihapus kapan saja.</span>
+          <span>Isi dengan 10 produk contoh {type === 'toko' ? 'sembako dan kebutuhan harian' : type === 'kafe' ? 'kopi dan camilan' : 'menu makanan dan minuman'} agar bisa langsung mencoba kasir. Bisa dihapus kapan saja.</span>
         </label>
         {formError && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-400">{formError}</p>}
         <Button type="submit" className="h-11 font-semibold" disabled={busy}>{busy ? 'Membuat toko…' : 'Buat Toko'}</Button>
