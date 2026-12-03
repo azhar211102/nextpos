@@ -14,7 +14,7 @@ npm run build      # tsc -b && vite build
 npm run lint
 npx playwright install chromium   # sekali saja
 npm test           # 77 uji E2E + aksesibilitas, mode demo (terang dan gelap)
-npm run test:db    # 27 uji skema/RLS/RPC (PGlite, tanpa jaringan)
+npm run test:db    # 33 uji skema/RLS/RPC (PGlite, tanpa jaringan)
 ```
 
 ### Konfigurasi Supabase
@@ -23,6 +23,7 @@ npm run test:db    # 27 uji skema/RLS/RPC (PGlite, tanpa jaringan)
 2. Terapkan `supabase/migrations/*.sql` berurutan (atau `supabase/apply-all.sql` di SQL Editor).
 3. Di Supabase → Authentication → URL Configuration, isi Site URL dan Redirect URLs (domain Vercel dan `http://localhost:5173`).
 4. Di Vercel, isi env var yang sama untuk Production dan Preview.
+5. **Akun dibuat administrator.** Pendaftaran mandiri dimatikan (tombol Daftar tidak tampil) sampai SMTP sendiri dipasang. Buat akun di Supabase → Authentication → Users → Add user (centang Auto Confirm User), dan matikan "Allow new users to sign up" di Authentication → Sign In / Providers. Untuk membuka pendaftaran mandiri: aktifkan toggle itu, pasang SMTP, dan set `VITE_ALLOW_SIGNUP=true`.
 
 Uji terhadap project Supabase asli (butuh `SUPABASE_ACCESS_TOKEN` hanya di environment proses; data uji dihapus otomatis):
 `npx playwright test -c playwright.remote.config.ts`. Detail arsitektur: [docs/BACKEND.md](./docs/BACKEND.md).
@@ -67,8 +68,9 @@ e2e/            Playwright: nextpos, redesign, fnb, a11y
 **Mode Supabase**
 
 - **Jenis usaha** (Toko / Sembako, Kafe, Restoran) dipilih saat onboarding dan bisa diganti pemilik/admin di Pengaturan. Kafe/restoran mendapat biaya layanan (bawaan 5%, dihitung server saat checkout) dan produk contoh yang sesuai; toko selalu tanpa layanan.
-- Fitur F&B yang belum punya tabel (meja, dapur, pesanan tersimpan, absensi, nominal bebas, catatan item, tipe pesanan) **disembunyikan**; hanya tersedia di mode demo.
-- Undangan anggota lewat email membutuhkan Edge Function; saat ini anggota harus mendaftar lebih dulu, lalu ditambahkan berdasarkan email.
+- **Meja, pesanan tersimpan, dan layar dapur** tersedia di Supabase untuk Kafe/Restoran (di Toko, "Simpan Pesanan" menahan transaksi). Stok baru terpotong saat pembayaran. Layar dapur dan denah meja tersinkron antarperangkat lewat Supabase Realtime, dengan polling sebagai cadangan.
+- Fitur yang belum punya tabel (absensi, nominal bebas) **disembunyikan**; hanya tersedia di mode demo. Catatan item hanya tampil di tiket dapur, bukan di struk.
+- Undangan anggota lewat email membutuhkan Edge Function; saat ini anggota harus sudah punya akun (dibuat administrator), lalu ditambahkan berdasarkan email.
 - Konkurensi sungguhan (banyak kasir bersamaan) dijaga kunci baris dan advisory lock di RPC `checkout`, tetapi belum diuji beban.
 - Daftar transaksi memuat 300 terbaru; refund di UI hanya penuh (RPC mendukung parsial). Pembayaran kartu/QRIS tetap pencatatan manual, bukan gateway.
 

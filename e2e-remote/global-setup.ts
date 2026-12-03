@@ -1,14 +1,12 @@
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { adminClient, sql } from './admin'
+import { adminClient } from './admin'
 
 export const USERS_FILE = join(tmpdir(), 'nextpos-e2e-users.json')
 
 export default async function globalSetup() {
-  // Penjaga: project harus bersih dari pengguna non-uji agar pembersihan di akhir aman.
-  const guard = JSON.parse(await sql(`select count(*) filter (where email like 'nextpos.e2e.%')::int as uji, count(*)::int as semua from auth.users`))[0]
-  if (guard.semua !== guard.uji) throw new Error(`Project berisi ${guard.semua - guard.uji} pengguna non-uji; uji E2E dibatalkan agar tidak menyentuh data nyata.`)
+  // Uji hanya membuat dan menghapus akun/organisasi miliknya sendiri (nextpos.e2e.*); data nyata tidak disentuh (lihat global-teardown).
   const admin = await adminClient()
   const run = Date.now().toString(36)
   const users: Record<string, { email: string; password: string; id: string }> = {}

@@ -34,6 +34,9 @@ test('akses: halaman terlindungi memaksa masuk; kredensial salah ditolak', async
   await page.getByLabel('Kata sandi').fill('salah-salah-123')
   await page.getByRole('button', { name: 'Masuk', exact: true }).click()
   await expect(page.getByText('Email atau kata sandi salah.')).toBeVisible()
+  // pendaftaran mandiri ditutup: akun dibuat administrator
+  await expect(page.getByRole('button', { name: 'Daftar', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Hubungi administrator NEXTPOS')).toBeVisible()
 })
 
 test('pemilik: onboarding membuat toko berisi produk contoh; sesi bertahan setelah refresh', async ({ page }) => {
@@ -340,4 +343,102 @@ test('pemilik: ganti jenis usaha di Pengaturan mengubah biaya layanan di kasir d
   await page.goto('/kasir')
   await tambah(page, 'Aqua 600ml')
   await expect(page.getByTestId('layanan')).toHaveCount(0)
+})
+
+async function pilih(page: Page, trigger: string | RegExp, option: string | RegExp) {
+  await page.getByRole('combobox', { name: trigger }).click()
+  await page.getByRole('option', { name: option }).click()
+}
+const tambahMeja = async (page: Page, nama: string) => {
+  await page.getByRole('button', { name: 'Tambah Meja' }).click()
+  await page.getByLabel('Nama meja').fill(nama)
+  await page.getByRole('button', { name: 'Simpan' }).click()
+}
+
+test('pemilik: kafe — meja, pesanan ke dapur, bayar lewat pesanan; kasir hanya melihat meja', async ({ page }) => {
+  await login(page, users().owner)
+  await page.goto('/pengaturan')
+  await page.getByRole('radio', { name: /Kafe/ }).click()
+  await page.getByRole('button', { name: 'Ganti Jenis Usaha' }).click()
+  await expect(page.getByText('Jenis usaha: Kafe.')).toBeVisible()
+
+  // meja
+  await page.goto('/meja')
+  await expect(page.getByText('Belum ada meja')).toBeVisible()
+  await tambahMeja(page, 'Meja 1')
+  await expect(page.getByText('Meja ditambahkan.')).toBeVisible()
+  await tambahMeja(page, 'Meja 2')
+  await expect(page.getByTestId('meja')).toHaveCount(2)
+  await tambahMeja(page, ' meja 1 ')
+  await expect(page.getByText('Nama meja sudah dipakai.')).toBeVisible() // ditolak database
+  await page.getByRole('button', { name: 'Batal' }).click()
+
+  // simpan pesanan: wajib meja untuk makan di tempat; dikirim ke dapur
+  await page.goto('/kasir')
+  await tambah(page, 'Aqua 600ml', 2)
+  await page.getByRole('button', { name: 'Simpan Pesanan' }).click()
+  await expect(page.getByText('Pilih meja untuk pesanan makan di tempat.')).toBeVisible()
+  await pilih(page, 'Meja', 'Meja 1')
+  await page.getByRole('button', { name: 'Simpan Pesanan' }).click()
+  await expect(page.getByText(/Pesanan P-\d{3} disimpan dan dikirim ke dapur\./)).toBeVisible()
+  await expect(page.getByText('Belum ada item')).toBeVisible()
+
+  // meja terisi tidak bisa dipakai pesanan lain
+  await tambah(page, 'Aqua 600ml')
+  await pilih(page, 'Meja', /Meja 1 \(terisi\)/)
+  await page.getByRole('button', { name: 'Simpan Pesanan' }).click()
+  await expect(page.getByText(/Meja itu sedang dipakai pesanan P-\d{3}/)).toBeVisible() // ditegakkan database
+  await page.getByRole('button', { name: 'Kosongkan', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Kosongkan' }).click()
+
+  await page.goto('/meja')
+  await expect(page.locator('[data-testid="meja"][data-status="terisi"]')).toHaveCount(1)
+
+  // dapur: status tersimpan di database dan bertahan setelah muat ulang
+  await page.goto('/dapur')
+  const tiket = page.getByTestId('tiket-dapur')
+  await expect(tiket).toContainText('2× Aqua 600ml')
+  const tersimpan = page.waitForResponse((r) => r.url().includes('/rpc/set_order_status') && r.ok()) // UI memperbarui seketika; tunggu database sebelum muat ulang
+  await tiket.getByRole('button', { name: 'Mulai Masak' }).click()
+  await expect(page.getByRole('region', { name: 'Kolom Diproses' }).getByTestId('tiket-dapur')).toHaveCount(1)
+  await tersimpan
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Kolom Diproses' }).getByTestId('tiket-dapur')).toHaveCount(1)
+
+  // bayar lewat pesanan: struk memuat tipe, meja, layanan; sekali klik walau diklik dua kali
+  await page.goto('/pesanan')
+  await expect(page.getByTestId('baris-pesanan')).toHaveCount(1)
+  await page.getByRole('button', { name: /Buka pesanan P-/ }).click()
+  await expect(page.getByTestId('cart-line')).toHaveCount(1)
+  await page.getByRole('button', { name: /^Bayar/ }).click()
+  await page.getByRole('button', { name: 'Uang Pas' }).click()
+  await page.getByRole('button', { name: 'Konfirmasi Pembayaran' }).dblclick()
+  const struk = page.getByTestId('struk')
+  await expect(struk).toContainText('Makan di Tempat')
+  await expect(struk).toContainText('Meja 1')
+  await expect(struk).toContainText('Layanan (5%)')
+
+  // meja kembali kosong, dapur kosong, tepat satu transaksi baru bernomor pesanan
+  await page.goto('/meja')
+  await expect(page.locator('[data-testid="meja"][data-status="terisi"]')).toHaveCount(0)
+  await page.goto('/dapur')
+  await expect(page.getByText('Tidak ada pesanan di dapur')).toBeVisible()
+  await page.goto('/pesanan')
+  await expect(page.getByText('Tidak ada pesanan terbuka')).toBeVisible()
+
+  // kasir: bisa melihat meja tetapi tidak mengelolanya
+  await page.goto('/pengaturan')
+  await logout(page)
+  await login(page, users().cashier)
+  await page.goto('/meja')
+  await expect(page.getByTestId('meja')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Tambah Meja' })).toHaveCount(0)
+  await logout(page)
+
+  // kembalikan ke toko agar uji lain tidak terpengaruh
+  await login(page, users().owner)
+  await page.goto('/pengaturan')
+  await page.getByRole('radio', { name: /Toko.*Sembako/ }).click()
+  await page.getByRole('button', { name: 'Ganti Jenis Usaha' }).click()
+  await expect(page.getByText('Jenis usaha: Toko / Sembako.')).toBeVisible()
 })

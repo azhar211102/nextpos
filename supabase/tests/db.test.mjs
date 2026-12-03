@@ -470,3 +470,168 @@ test('Produk contoh mengikuti jenis usaha, dan checkout kafe menagih layanan di 
   assert.equal(Number(t.transaction.service_charge), 0)
   assert.equal(Number(t.transaction.total), 7770)
 })
+
+// ------------------------------------------------------------------ meja, pesanan, dapur
+const newTable = async (uid, store, name, area = 'Utama', seats = 4) =>
+  (await as(uid, 'insert into public.restaurant_tables (store_id, name, area, seats) values ($1,$2,$3,$4) returning id', [store, name, area, seats])).rows[0].id
+const saveOrder = async (uid, o) => (await as(uid, 'select public.save_order($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8) as r', [
+  o.store ?? S1, o.order ?? null, o.type ?? 'dine_in', o.table ?? null, o.customer ?? null, o.items, o.discount ? JSON.stringify(o.discount) : null, o.send ?? false])).rows[0].r
+const payOrder = async (uid, order, payment, k = key()) => (await as(uid, 'select public.checkout_order($1,$2::jsonb,$3) as r', [order, JSON.stringify(payment), k])).rows[0].r
+const orderRow = async (id) => (await sys('select * from public.orders where id = $1', [id])).rows[0]
+let T1, T2
+
+test('Meja: manajer mengelola, kasir hanya membaca, nama unik, organisasi lain terisolasi', async () => {
+  T1 = await newTable(U.C, S1, 'Meja 1')
+  T2 = await newTable(U.C, S1, 'Meja 2', 'Teras', 2)
+  await assert.rejects(newTable(U.B, S1, 'Meja Kasir')) // kasir tidak boleh menulis
+  await assert.rejects(newTable(U.C, S1, ' meja 1 ')) // nama ganda (tanpa peduli huruf besar/spasi)
+  await assert.rejects(newTable(U.C, S1, 'Meja X', 'Utama', 0)) // kursi tidak sah
+  assert.equal((await as(U.B, 'select count(*)::int as n from public.restaurant_tables where store_id = $1', [S1])).rows[0].n, 2) // kasir membaca
+  assert.equal((await as(U.D, 'select count(*)::int as n from public.restaurant_tables')).rows[0].n, 0) // org lain tidak melihat
+  assert.equal((await as(U.D, `update public.restaurant_tables set name = 'Dibajak' where id = $1 returning id`, [T1])).rows.length, 0)
+  assert.equal((await as(U.D, 'delete from public.restaurant_tables where id = $1 returning id', [T1])).rows.length, 0)
+})
+
+test('Pesanan: validasi masukan, satu meja satu pesanan terbuka, tulis langsung ditolak', async () => {
+  const ok = items([P.indomie, 2], [P.aqua, 1])
+  await rejects(saveOrder(U.B, { items: ok, table: null }), 'TABLE_REQUIRED')
+  await rejects(saveOrder(U.B, { items: ok, table: P.indomie }), 'TABLE_NOT_FOUND')
+  await rejects(saveOrder(U.B, { items: items([P.d1, 1]), table: T1 }), 'PRODUCT_NOT_FOUND') // produk toko lain
+  await rejects(saveOrder(U.B, { items: items([P.off, 1]), table: T1 }), 'PRODUCT_NOT_FOUND') // produk nonaktif
+  await rejects(saveOrder(U.B, { items: items([P.indomie, 1], [P.indomie, 2]), table: T1 }), 'INVALID_ITEMS')
+  await rejects(saveOrder(U.B, { items: items([P.indomie, 0]), table: T1 }), 'INVALID_QUANTITY')
+  await rejects(saveOrder(U.B, { items: '[]', table: T1 }), 'INVALID_ITEMS')
+  await rejects(saveOrder(U.B, { items: ok, table: T1, type: 'drive_thru' }), 'INVALID_ORDER_TYPE')
+  await rejects(saveOrder(U.D, { items: ok, table: T1 }), 'FORBIDDEN') // organisasi lain
+  await rejects(saveOrder(U.B, { items: ok, table: T1, discount: { type: 'percent', value: 150 } }), 'DISCOUNT_INVALID')
+  const a = await saveOrder(U.B, { items: items([P.indomie, 2, { note: 'Tanpa sambal' }], [P.aqua, 1]), table: T1, send: true })
+  assert.match(a.order_number, /^P-\d{3}$/)
+  const row = await orderRow(a.order_id)
+  assert.equal(row.state, 'open'); assert.equal(row.sent_to_kitchen, true); assert.equal(row.table_id, T1); assert.equal(row.kitchen_status, 'new')
+  assert.equal((await sys('select note from public.order_items where order_id = $1 and product_id = $2', [a.order_id, P.indomie])).rows[0].note, 'Tanpa sambal')
+  await rejects(saveOrder(U.B, { items: ok, table: T1 }), 'TABLE_BUSY') // meja sudah dipakai
+  const b = await saveOrder(U.B, { items: ok, type: 'take_away', table: T1 }) // bawa pulang: meja diabaikan
+  assert.equal((await orderRow(b.order_id)).table_id, null)
+  assert.notEqual(a.order_number, b.order_number)
+  // tidak bisa menulis langsung ke tabel pesanan
+  await assert.rejects(as(U.B, `insert into public.orders (store_id, order_number, created_by) values ($1, 'X-1', $2)`, [S1, U.B]))
+  await assert.rejects(as(U.B, `update public.orders set state = 'paid' where id = $1`, [a.order_id]))
+  await assert.rejects(as(U.A, `delete from public.orders where id = $1`, [a.order_id]))
+  await assert.rejects(as(U.A, `insert into public.order_items (order_id, product_id, quantity) values ($1, $2, 1)`, [a.order_id, P.aqua]))
+  // organisasi lain tidak melihat pesanan
+  assert.equal((await as(U.D, 'select count(*)::int as n from public.orders')).rows[0].n, 0)
+  assert.equal((await as(U.D, 'select count(*)::int as n from public.order_items')).rows[0].n, 0)
+  await rejects(as(U.D, 'select public.cancel_order($1)', [a.order_id]), 'ORDER_NOT_FOUND')
+  await rejects(as(U.D, `select public.set_order_status($1, 'ready')`, [a.order_id]), 'ORDER_NOT_FOUND')
+  await as(U.B, 'select public.cancel_order($1)', [b.order_id])
+  // meja yang dipakai pesanan terbuka tidak bisa dihapus
+  await rejects(as(U.C, 'delete from public.restaurant_tables where id = $1', [T1]), 'TABLE_IN_USE')
+  await as(U.B, 'select public.cancel_order($1)', [a.order_id])
+})
+
+test('Dapur: status hanya untuk pesanan yang dikirim; tambah item mengembalikan ke Baru; batal membebaskan meja', async () => {
+  const hold = await saveOrder(U.B, { items: items([P.indomie, 1]), table: T2 }) // belum dikirim ke dapur
+  await rejects(as(U.B, `select public.set_order_status($1, 'preparing')`, [hold.order_id]), 'ORDER_NOT_IN_KITCHEN')
+  const o = await saveOrder(U.B, { order: hold.order_id, items: items([P.indomie, 2]), table: T2, send: true }) // sekarang dikirim
+  assert.equal(o.order_number, hold.order_number) // nomor tetap
+  assert.equal((await orderRow(o.order_id)).sent_to_kitchen, true)
+  await rejects(as(U.B, `select public.set_order_status($1, 'basi')`, [o.order_id]), 'INVALID_STATUS')
+  await as(U.B, `select public.set_order_status($1, 'preparing')`, [o.order_id])
+  assert.equal((await orderRow(o.order_id)).kitchen_status, 'preparing')
+  await as(U.B, `select public.set_order_status($1, 'ready')`, [o.order_id])
+  await saveOrder(U.B, { order: o.order_id, items: items([P.indomie, 1]), table: T2 }) // jumlah dikurangi: status tetap
+  assert.equal((await orderRow(o.order_id)).kitchen_status, 'ready')
+  await saveOrder(U.B, { order: o.order_id, items: items([P.indomie, 1], [P.aqua, 1]), table: T2 }) // item baru: kembali Baru
+  assert.equal((await orderRow(o.order_id)).kitchen_status, 'new')
+  assert.equal((await sys('select count(*)::int as n from public.order_items where order_id = $1', [o.order_id])).rows[0].n, 2)
+  // pindah meja: T2 dibebaskan, T1 dipakai
+  await saveOrder(U.B, { order: o.order_id, items: items([P.indomie, 1]), table: T1 })
+  const other = await saveOrder(U.B, { items: items([P.aqua, 1]), table: T2 })
+  assert.equal((await orderRow(other.order_id)).table_id, T2)
+  await as(U.B, 'select public.cancel_order($1)', [other.order_id])
+  const c = await orderRow(other.order_id)
+  assert.equal(c.state, 'cancelled')
+  assert.equal((await sys('select count(*)::int as n from public.order_items where order_id = $1', [other.order_id])).rows[0].n, 0)
+  await rejects(as(U.B, 'select public.cancel_order($1)', [other.order_id]), 'ORDER_NOT_OPEN')
+  await rejects(payOrder(U.B, other.order_id, cash(50000)), 'ORDER_NOT_OPEN')
+  await rejects(saveOrder(U.B, { order: other.order_id, items: items([P.aqua, 1]), table: T2 }), 'ORDER_NOT_OPEN')
+  const reuse = await saveOrder(U.B, { items: items([P.aqua, 1]), table: T2 }) // meja T2 bisa dipakai lagi
+  await as(U.B, 'select public.cancel_order($1)', [reuse.order_id])
+  await as(U.B, 'select public.cancel_order($1)', [o.order_id])
+})
+
+test('Bayar pesanan: total dari server, snapshot meja/tipe, stok, klik ganda, tidak bisa dibayar dua kali', async () => {
+  const before = { i: await stock(P.indomie), a: await stock(P.aqua), n: await txnCount() }
+  const o = await saveOrder(U.B, { items: items([P.indomie, 2], [P.aqua, 1]), table: T1, send: true })
+  const k = key()
+  const r = await payOrder(U.B, o.order_id, cash(20000), k)
+  assert.equal(r.replayed, false)
+  assert.equal(Number(r.transaction.subtotal), 11000)
+  assert.equal(Number(r.transaction.total), 12210) // toko: pajak 11%, tanpa layanan
+  assert.equal(r.transaction.order_type, 'dine_in')
+  assert.equal(r.transaction.table_name, 'Meja 1')
+  assert.equal(r.transaction.order_number, o.order_number)
+  assert.equal(await stock(P.indomie), before.i - 2)
+  assert.equal(await stock(P.aqua), before.a - 1)
+  const row = await orderRow(o.order_id)
+  assert.equal(row.state, 'paid'); assert.equal(row.transaction_id, r.transaction.id)
+  // klik ganda / coba ulang dengan kunci sama: transaksi yang sama, stok tidak terpotong lagi
+  const again = await payOrder(U.B, o.order_id, cash(20000), k)
+  assert.equal(again.replayed, true)
+  assert.equal(again.transaction.id, r.transaction.id)
+  assert.equal(await txnCount(), before.n + 1)
+  assert.equal(await stock(P.indomie), before.i - 2)
+  // kunci lain pada pesanan yang sudah lunas ditolak
+  await rejects(payOrder(U.B, o.order_id, cash(20000)), 'ORDER_NOT_OPEN')
+  assert.equal(await txnCount(), before.n + 1)
+  // snapshot tetap walau meja diganti nama; meja kembali kosong
+  await as(U.C, `update public.restaurant_tables set name = 'Meja Satu' where id = $1`, [T1])
+  assert.equal((await sys('select table_name from public.transactions where id = $1', [r.transaction.id])).rows[0].table_name, 'Meja 1')
+  const next = await saveOrder(U.B, { items: items([P.aqua, 1]), table: T1 })
+  await as(U.B, 'select public.cancel_order($1)', [next.order_id])
+  // struk memuat nomor pesanan
+  const rc = (await as(U.B, 'select public.get_receipt($1) as r', [r.transaction.id])).rows[0].r
+  assert.equal(rc.transaction.order_number, o.order_number)
+})
+
+test('Bayar pesanan gagal → rollback penuh dan pesanan tetap terbuka; batas diskon kasir tetap berlaku', async () => {
+  const tiny = (await as(U.C, `insert into public.products (store_id, name, sku, cost_price, selling_price, stock, minimum_stock) values ($1,'Stok Tipis','OD-1',1000,5000,2,1) returning id`, [S1])).rows[0].id
+  const n0 = await txnCount()
+  const o = await saveOrder(U.B, { items: items([tiny, 5]), type: 'take_away' }) // menyimpan tidak memeriksa stok
+  await rejects(payOrder(U.B, o.order_id, cash(100000)), 'INSUFFICIENT_STOCK')
+  assert.equal((await orderRow(o.order_id)).state, 'open')
+  assert.equal(await stock(tiny), 2)
+  assert.equal(await txnCount(), n0)
+  await saveOrder(U.B, { order: o.order_id, items: items([tiny, 1]), type: 'take_away' }) // dikurangi lalu bisa dibayar
+  const ok = await payOrder(U.B, o.order_id, cash(10000))
+  assert.equal(ok.transaction.order_type, 'take_away')
+  assert.equal(ok.transaction.table_name, null)
+  assert.equal(await stock(tiny), 1)
+  // diskon manual 50% disimpan di pesanan; kasir tetap ditolak server saat bayar, manajer boleh
+  const d = await saveOrder(U.B, { items: items([P.aqua, 2]), type: 'take_away', discount: { type: 'percent', value: 50 } })
+  await rejects(payOrder(U.B, d.order_id, cash(50000)), 'DISCOUNT_NOT_ALLOWED')
+  assert.equal((await orderRow(d.order_id)).state, 'open')
+  const paid = await payOrder(U.C, d.order_id, cash(50000))
+  assert.equal(Number(paid.transaction.discount), 4000) // 50% × 8.000
+  assert.equal(Number(paid.transaction.total), 4440) // (8.000 − 4.000) × 1,11
+  // item dinonaktifkan sebelum dibayar → ditolak, pesanan tetap terbuka
+  const g = await saveOrder(U.B, { items: items([tiny, 1]), type: 'take_away' })
+  await as(U.C, 'update public.products set is_active = false where id = $1', [tiny])
+  await assert.rejects(payOrder(U.B, g.order_id, cash(10000)))
+  assert.equal((await orderRow(g.order_id)).state, 'open')
+  await as(U.B, 'select public.cancel_order($1)', [g.order_id])
+})
+
+test('Kafe: pesanan dikenai biaya layanan server; meja dan produk toko lain ditolak', async () => {
+  const kafe = (await as(U.F, `select public.create_organization('Org Pesanan', 'Kedai Pesanan', 'kafe') as r`)).rows[0].r.store_id
+  await as(U.F, 'select public.load_demo_products($1)', [kafe])
+  const tb = await newTable(U.F, kafe, 'K1')
+  const americano = (await as(U.F, `select id from public.products where store_id = $1 and name = 'Americano'`, [kafe])).rows[0].id
+  const o = await saveOrder(U.F, { store: kafe, items: items([americano, 2]), table: tb, send: true })
+  const r = await payOrder(U.F, o.order_id, cash(100000))
+  assert.equal(Number(r.transaction.service_charge), 1800)
+  assert.equal(Number(r.transaction.total), 41958)
+  assert.equal(r.transaction.table_name, 'K1')
+  await rejects(saveOrder(U.F, { store: kafe, items: items([P.aqua, 1]), table: tb }), 'PRODUCT_NOT_FOUND')
+  await rejects(saveOrder(U.F, { store: kafe, items: items([americano, 1]), table: T1 }), 'TABLE_NOT_FOUND')
+})

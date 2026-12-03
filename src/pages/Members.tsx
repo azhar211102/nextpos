@@ -69,7 +69,7 @@ export default function Members() {
       <PageHeader title="Karyawan" description="Anggota toko ini dan perannya. Hak akses dijaga oleh database."
         actions={canManage ? <Button className="h-10 gap-2 px-4 font-semibold" onClick={() => { setAdding(true); setFormErr('') }}><UserPlus className="size-4" aria-hidden /> Tambah Anggota</Button> : undefined} />
       <p className="mb-4 rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-        Anggota baru harus sudah punya akun NEXTPOS (mendaftar lewat halaman Daftar) sebelum ditambahkan dengan email mereka. Login memakai email dan kata sandi masing-masing.
+        Anggota baru harus sudah punya akun NEXTPOS sebelum ditambahkan dengan email mereka. Minta administrator NEXTPOS membuatkan akunnya. Login memakai email dan kata sandi masing-masing.
       </p>
       {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-400">{error}</p>}
       <div className="surface">

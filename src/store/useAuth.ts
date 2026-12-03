@@ -80,8 +80,9 @@ export const useAuth = create<AuthState>()((set, get) => {
     },
 
     signOut: async () => {
+      useStore.getState().stopRemote()
       await authService.signOut()
-      useStore.setState({ products: [], customers: [], promotions: [], transactions: [], movements: [], categories: [], categoryRows: [], me: null, activeStoreId: null, cart: [] })
+      useStore.setState({ products: [], customers: [], promotions: [], transactions: [], movements: [], categories: [], categoryRows: [], me: null, activeStoreId: null, cart: [], orders: [], tables: [], activeOrderId: null })
       set({ status: 'signedOut', userId: null, memberships: [], activeStoreId: null })
     },
 

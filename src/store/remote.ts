@@ -4,9 +4,11 @@ import type { StoreApi } from 'zustand'
 import { authService } from '@/services/auth.service'
 import { dataService } from '@/services/data.service'
 import { explain, ServiceError } from '@/services/mappers'
+import { ordersService } from '@/services/orders.service'
 import { transactionsService } from '@/services/transactions.service'
-import type { Employee } from '@/types'
-import type { CheckoutResult, State } from './useStore'
+import { sb } from '@/lib/supabase'
+import { isFnb, type Employee } from '@/types'
+import type { CheckoutResult, SaveResult, State } from './useStore'
 
 const msg = (e: unknown) => (e instanceof ServiceError ? e.message : explain(e))
 type Res = { ok: boolean; error?: string }
@@ -32,6 +34,30 @@ export function installRemote(store: StoreApi<State>) {
   }
   const bump = () => store.setState({ dataVersion: S().dataVersion + 1 })
 
+  // ---------------------------------------------------------------- meja & pesanan (+ realtime)
+  async function refreshOrders() {
+    const id = sid()
+    const [orders, tables] = await Promise.all([ordersService.listOpen(id, S().promotions), ordersService.listTables(id)])
+    if (S().activeStoreId === id) store.setState({ orders, tables }) // abaikan hasil toko lama bila sudah berpindah
+  }
+  let channel: ReturnType<ReturnType<typeof sb>['channel']> | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function stopRealtime() {
+    clearTimeout(timer)
+    if (channel) { void sb().removeChannel(channel); channel = null }
+  }
+  /** Dapur/meja di perangkat lain terbarui seketika. Bila realtime tidak tersedia, halaman tetap menyegarkan lewat polling. */
+  function startRealtime(storeId: string) {
+    stopRealtime()
+    try {
+      const refresh = () => { clearTimeout(timer); timer = setTimeout(() => { void refreshOrders().catch(() => undefined) }, 400) }
+      channel = sb().channel(`nextpos-orders-${storeId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `store_id=eq.${storeId}` }, refresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'restaurant_tables', filter: `store_id=eq.${storeId}` }, refresh)
+        .subscribe()
+    } catch { channel = null }
+  }
+
   // kunci idempotensi: sama selama isi pembayaran sama (aman untuk coba ulang), baru bila isinya berubah
   let attempt: { sig: string; key: string } | null = null
   const keyFor = (sig: string) => {
@@ -44,13 +70,21 @@ export function installRemote(store: StoreApi<State>) {
     loadRemote: async (storeId: string, me: Employee) => {
       store.setState({ activeStoreId: storeId, me })
       const [c, tx] = await Promise.all([dataService.loadCatalog(storeId), transactionsService.list(storeId, 0, 300)])
+      // meja/pesanan: bila migrasi belum diterapkan di database, aplikasi tetap berjalan tanpa fitur itu
+      const [orders, tables] = await Promise.all([
+        ordersService.listOpen(storeId, c.promotions).catch(() => []),
+        ordersService.listTables(storeId).catch(() => []),
+      ])
       store.setState({
         products: c.products, categoryRows: c.categories, categories: c.categories.map((x) => x.name), customers: c.customers,
         promotions: c.promotions, settings: c.settings, movements: c.movements, transactions: tx.rows, txTotal: tx.total,
-        tables: [], orders: [], attendance: [], cart: [], cartCustomerId: null, activeOrderId: null,
+        tables, orders, attendance: [], cart: [], cartCustomerId: null, activeOrderId: null,
       })
+      startRealtime(storeId)
       bump()
     },
+    refreshOrders,
+    stopRemote: stopRealtime,
     refreshRemote: async () => {
       const [, tx] = await Promise.all([refreshCatalog(), transactionsService.list(sid(), 0, Math.max(300, S().transactions.length))])
       store.setState({ transactions: tx.rows, txTotal: tx.total })
@@ -154,11 +188,80 @@ export function installRemote(store: StoreApi<State>) {
     }),
     loadDemoProducts: () => guard(async () => { await authService.loadDemoProducts(sid()); await refreshCatalog() }),
 
+    // ---------------------------------------------------------------- meja
+    addTable: async (t) => {
+      const r = await guard(async () => { await ordersService.createTable(sid(), t); await refreshOrders() })
+      return r
+    },
+    updateTable: (id, patch) => guard(async () => { await ordersService.updateTable(id, patch); await refreshOrders() }),
+    deleteTable: (id) => guard(async () => { await ordersService.deleteTable(id); await refreshOrders() }),
+
+    // ---------------------------------------------------------------- pesanan tersimpan & dapur
+    saveOrder: async (): Promise<SaveResult> => {
+      const s = S()
+      if (s.cart.length === 0) return { ok: false, error: 'Keranjang kosong.' }
+      const fnb = isFnb(s.settings.businessType)
+      const type = fnb ? s.orderType : 'take-away' // toko: pesanan ditahan, tanpa meja
+      if (type === 'dine-in' && !s.tableId) return { ok: false, error: 'Pilih meja untuk pesanan makan di tempat.' }
+      try {
+        const r = await ordersService.save({
+          storeId: sid(), orderId: s.activeOrderId, orderType: type, tableId: type === 'dine-in' ? s.tableId : null,
+          customerId: s.cartCustomerId, lines: s.cart, discount: s.discount, sendToKitchen: fnb,
+        })
+        await refreshOrders()
+        const order = S().orders.find((o) => o.id === r.orderId)
+        if (!order) return { ok: false, error: 'Pesanan tersimpan, tetapi daftar pesanan belum termuat. Muat ulang halaman.' }
+        S().clearCart()
+        return { ok: true, order }
+      } catch (e) { return { ok: false, error: msg(e) } }
+    },
+    cancelOrder: (id) => guard(async () => {
+      await ordersService.cancel(id)
+      if (S().activeOrderId === id) S().clearCart()
+      await refreshOrders()
+    }),
+    setOrderStatus: (id, status) => guard(async () => {
+      // tampilkan seketika, lalu selaraskan dengan database (dan dikembalikan bila gagal)
+      const before = S().orders
+      store.setState({ orders: before.map((o) => (o.id === id ? { ...o, status } : o)) })
+      try { await ordersService.setStatus(id, status) } catch (e) { store.setState({ orders: before }); throw e }
+      await refreshOrders()
+    }),
+
     // ---------------------------------------------------------------- checkout & refund
     checkout: async (method, received, opts): Promise<CheckoutResult> => {
       const s = S()
       if (s.cart.length === 0) return { ok: false, error: 'Keranjang kosong.' }
-      const sig = JSON.stringify([s.cart, s.discount, s.cartCustomerId, method, received, opts?.cardType, s.activeStoreId])
+      const sig = JSON.stringify([s.cart, s.discount, s.cartCustomerId, method, received, opts?.cardType, s.activeStoreId, s.orderType, s.tableId])
+      const fnb = isFnb(s.settings.businessType)
+      // Kafe/restoran, dan pesanan yang dibuka dari daftar: bayar lewat pesanan agar tipe/meja/nomor tercatat di transaksi.
+      if (fnb || s.activeOrderId) {
+        const type = fnb ? s.orderType : 'take-away'
+        if (type === 'dine-in' && !s.tableId) return { ok: false, error: 'Pilih meja untuk pesanan makan di tempat.' }
+        try {
+          let orderId = s.activeOrderId
+          try {
+            const saved = await ordersService.save({
+              storeId: sid(), orderId, orderType: type, tableId: type === 'dine-in' ? s.tableId : null,
+              customerId: s.cartCustomerId, lines: s.cart, discount: s.discount, sendToKitchen: false,
+            })
+            orderId = saved.orderId
+            if (!s.activeOrderId) store.setState({ activeOrderId: orderId }) // percobaan ulang memakai pesanan yang sama
+          } catch (e) {
+            // sudah lunas pada percobaan sebelumnya (jawaban hilang di jaringan): lanjut, server mengembalikan struk yang sama
+            if (!(orderId && e instanceof ServiceError && e.code === 'ORDER_NOT_OPEN')) throw e
+          }
+          const tx = await ordersService.checkout(orderId!, method, opts?.cardType, received, keyFor(sig))
+          attempt = null
+          const known = S().transactions.some((x) => x.dbId === tx.dbId)
+          store.setState({ transactions: [tx, ...S().transactions.filter((x) => x.dbId !== tx.dbId)], txTotal: S().txTotal + (known ? 0 : 1) })
+          S().clearCart()
+          void Promise.all([refreshCatalog(), refreshOrders()]).then(bump).catch(() => undefined)
+          return { ok: true, transaction: tx }
+        } catch (e) {
+          return { ok: false, error: msg(e) }
+        }
+      }
       try {
         const tx = await transactionsService.checkout({
           storeId: sid(),

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const REF = process.argv[2]
+const ONLY = process.argv[3] // opsional: hanya berkas yang namanya memuat teks ini (mis. 000006)
 const token = process.env.SUPABASE_ACCESS_TOKEN
 if (!REF || !token) { console.log('Pemakaian: SUPABASE_ACCESS_TOKEN=... node scripts/supabase-apply.mjs <project-ref>'); process.exit(2) }
 const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
@@ -13,7 +14,7 @@ const run = async (query) => {
 }
 
 const dir = 'supabase/migrations'
-for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()) {
+for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql') && (!ONLY || x.includes(ONLY))).sort()) {
   const { status, body } = await run(readFileSync(join(dir, f), 'utf8'))
   console.log(`${status >= 200 && status < 300 ? 'OK ' : 'GAGAL'} ${f} (HTTP ${status})`)
   if (status >= 300) { console.log(body.slice(0, 600)); process.exit(1) }
