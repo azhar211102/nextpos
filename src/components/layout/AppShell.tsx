@@ -7,7 +7,9 @@ import {
 import { EmptyState } from '@/components/common'
 import { Logo } from '@/components/Logo'
 import { SwitchEmployeeDialog } from '@/components/SwitchEmployee'
+import { RemoteAccount } from '@/components/RemoteAccount'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { REMOTE } from '@/lib/supabase'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { hhmm } from '@/lib/attendance'
 import { dayKey, formatDateLong } from '@/lib/format'
@@ -115,7 +117,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </nav>
       <div className="border-t border-sidebar-border p-3">
-        <button
+        {REMOTE ? <RemoteAccount onDone={onNavigate} /> : <button
           type="button"
           onClick={() => setSwitching(true)}
           className="press flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-sidebar-accent"
@@ -127,9 +129,9 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
             <span className="block text-xs text-muted-foreground">{emp?.role}</span>
           </span>
           <ChevronsUpDown className="size-4 text-muted-foreground" aria-hidden />
-        </button>
+        </button>}
       </div>
-      <SwitchEmployeeDialog open={switching} onOpenChange={setSwitching} onDone={onNavigate} />
+      {!REMOTE && <SwitchEmployeeDialog open={switching} onOpenChange={setSwitching} onDone={onNavigate} />}
     </div>
   )
 }

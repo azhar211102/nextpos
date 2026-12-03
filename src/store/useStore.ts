@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { REMOTE } from '@/lib/supabase'
+import { installRemote } from './remote'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { calcChange, calcTotals, clampQty, validateDiscount } from '@/lib/calc'
 import { dayKey } from '@/lib/format'
@@ -19,7 +21,8 @@ import {
 export type CheckoutResult = { ok: true; transaction: Transaction } | { ok: false; error: string }
 type Res = { ok: boolean; error?: string }
 
-interface State {
+type Ret = Res | void | Promise<Res | void>
+export interface State {
   products: Product[]
   categories: string[]
   tables: Table[]
@@ -32,6 +35,16 @@ interface State {
   orders: OpenOrder[]
   attendance: AttendanceRecord[]
   activeEmployeeId: string
+  // mode Supabase
+  activeStoreId: string | null
+  categoryRows: { id: string; name: string }[]
+  me: Employee | null
+  dataVersion: number
+  txTotal: number
+  loadRemote: (storeId: string, me: Employee) => Promise<void>
+  refreshRemote: () => Promise<void>
+  loadMoreTransactions: () => Promise<void>
+  loadDemoProducts: () => Promise<Res>
   orderSeq: { date: string; n: number }
 
   // keranjang (tidak disimpan)
@@ -51,7 +64,7 @@ interface State {
   setDiscount: (d: Discount) => void
   setCartCustomer: (id: string | null) => void
   setOrderMeta: (m: { orderType?: OrderType; tableId?: string | null }) => void
-  checkout: (method: PaymentMethod, received: number) => CheckoutResult
+  checkout: (method: PaymentMethod, received: number, opts?: { cardType?: 'debit' | 'credit' }) => CheckoutResult | Promise<CheckoutResult>
 
   saveOrder: () => { ok: true; order: OpenOrder } | { ok: false; error: string }
   resumeOrder: (id: string) => Res
@@ -62,19 +75,19 @@ interface State {
   updateTable: (id: string, patch: Partial<Table>) => void
   deleteTable: (id: string) => Res
 
-  refundTransaction: (id: string, reason: string) => Res
+  refundTransaction: (id: string, reason: string) => Ret
 
-  addProduct: (p: Omit<Product, 'id'>) => Product
-  updateProduct: (id: string, patch: Partial<Product>) => void
-  deleteProduct: (id: string) => void
-  adjustStock: (id: string, mode: 'masuk' | 'keluar' | 'setel', qty: number, note: string) => Res
-  addCategory: (name: string) => Res
-  renameCategory: (oldName: string, newName: string) => Res
-  deleteCategory: (name: string) => Res
+  addProduct: (p: Omit<Product, 'id'>) => Ret
+  updateProduct: (id: string, patch: Partial<Product>) => Ret
+  deleteProduct: (id: string) => Ret
+  adjustStock: (id: string, mode: 'masuk' | 'keluar' | 'setel', qty: number, note: string) => Ret
+  addCategory: (name: string) => Ret
+  renameCategory: (oldName: string, newName: string) => Ret
+  deleteCategory: (name: string) => Ret
 
-  addCustomer: (c: Omit<Customer, 'id' | 'createdAt'>) => Customer
-  updateCustomer: (id: string, patch: Partial<Customer>) => void
-  deleteCustomer: (id: string) => void
+  addCustomer: (c: Omit<Customer, 'id' | 'createdAt'>) => Ret
+  updateCustomer: (id: string, patch: Partial<Customer>) => Ret
+  deleteCustomer: (id: string) => Ret
 
   addEmployee: (e: Omit<Employee, 'id'>) => Employee
   updateEmployee: (id: string, patch: Partial<Employee>) => Res
@@ -86,11 +99,11 @@ interface State {
   saveAttendance: (rec: Omit<AttendanceRecord, 'id' | 'employeeName' | 'manual'> & { id?: string }) => Res
   deleteAttendance: (id: string) => void
 
-  addPromotion: (p: Omit<Promotion, 'id'>) => void
-  updatePromotion: (id: string, patch: Partial<Promotion>) => void
-  deletePromotion: (id: string) => void
+  addPromotion: (p: Omit<Promotion, 'id'>) => Ret
+  updatePromotion: (id: string, patch: Partial<Promotion>) => Ret
+  deletePromotion: (id: string) => Ret
 
-  updateSettings: (patch: Partial<Settings>) => void
+  updateSettings: (patch: Partial<Settings>) => Ret
   setBusinessType: (type: BusinessType, applyDemo: boolean) => void
   resetDemoData: () => void
   clearTransactions: () => void
@@ -125,6 +138,15 @@ export const useStore = create<State>()(
     (set, get) => ({
       ...freshData(),
       ...CART_RESET,
+      activeStoreId: null,
+      categoryRows: [],
+      me: null,
+      dataVersion: 0,
+      txTotal: 0,
+      loadRemote: async () => {},
+      refreshRemote: async () => {},
+      loadMoreTransactions: async () => {},
+      loadDemoProducts: async () => ({ ok: false, error: 'Hanya tersedia dengan Supabase.' }),
 
       addToCart: (productId) => {
         const { products, cart } = get()
@@ -334,7 +356,7 @@ export const useStore = create<State>()(
             ...get().movements,
           ].slice(0, MAX_MOVEMENTS),
         })
-        return product
+        return { ok: true }
       },
 
       updateProduct: (id, patch) => {
@@ -357,7 +379,7 @@ export const useStore = create<State>()(
         })
       },
 
-      deleteProduct: (id) => set({ products: get().products.filter((p) => p.id !== id), cart: get().cart.filter((l) => l.productId !== id) }),
+      deleteProduct: (id) => void set({ products: get().products.filter((p) => p.id !== id), cart: get().cart.filter((l) => l.productId !== id) }),
 
       adjustStock: (id, mode, qty, note) => {
         const { products, movements } = get()
@@ -409,10 +431,10 @@ export const useStore = create<State>()(
       addCustomer: (c) => {
         const customer: Customer = { ...c, id: uid('c'), createdAt: new Date().toISOString() }
         set({ customers: [customer, ...get().customers] })
-        return customer
+        return { ok: true }
       },
-      updateCustomer: (id, patch) => set({ customers: get().customers.map((c) => (c.id === id ? { ...c, ...patch } : c)) }),
-      deleteCustomer: (id) => set({ customers: get().customers.filter((c) => c.id !== id), cartCustomerId: get().cartCustomerId === id ? null : get().cartCustomerId }),
+      updateCustomer: (id, patch) => void set({ customers: get().customers.map((c) => (c.id === id ? { ...c, ...patch } : c)) }),
+      deleteCustomer: (id) => void set({ customers: get().customers.filter((c) => c.id !== id), cartCustomerId: get().cartCustomerId === id ? null : get().cartCustomerId }),
 
       addEmployee: (e) => {
         const emp: Employee = { ...e, id: uid('e') }
@@ -481,7 +503,7 @@ export const useStore = create<State>()(
         set({ attendance: get().attendance.filter((a) => a.id !== id) })
       },
 
-      addPromotion: (p) => set({ promotions: [{ ...p, id: uid('pr') }, ...get().promotions] }),
+      addPromotion: (p) => void set({ promotions: [{ ...p, id: uid('pr') }, ...get().promotions] }),
       updatePromotion: (id, patch) => {
         const promotions = get().promotions.map((p) => (p.id === id ? { ...p, ...patch } : p))
         const d = get().discount
@@ -492,7 +514,7 @@ export const useStore = create<State>()(
         set({ promotions: get().promotions.filter((p) => p.id !== id), discount: d.promoId === id ? NO_DISCOUNT : d })
       },
 
-      updateSettings: (patch) => set({ settings: { ...get().settings, ...patch } }),
+      updateSettings: (patch) => void set({ settings: { ...get().settings, ...patch } }),
 
       setBusinessType: (type, applyDemo) => {
         if (!applyDemo) {
@@ -514,7 +536,7 @@ export const useStore = create<State>()(
       name: STORAGE_KEY,
       version: 3,
       storage: createJSONStorage(() => safeStorage),
-      partialize: (s) => ({
+      partialize: (s) => REMOTE ? {} : ({
         products: s.products, categories: s.categories, tables: s.tables, transactions: s.transactions, movements: s.movements,
         settings: s.settings, customers: s.customers, employees: s.employees, promotions: s.promotions, orders: s.orders,
         attendance: s.attendance, activeEmployeeId: s.activeEmployeeId, orderSeq: s.orderSeq,
@@ -534,7 +556,7 @@ export const useStore = create<State>()(
       // Data tersimpan yang rusak/tidak lengkap/berasal dari versi lama tidak boleh merusak aplikasi.
       merge: (persisted, current) => {
         const p = persisted as Partial<State> | undefined
-        if (!p || typeof p !== 'object') return current
+        if (REMOTE || !p || typeof p !== 'object') return current
         const arr = <T,>(v: unknown, fb: T[], ok: (x: T) => boolean): T[] => (Array.isArray(v) ? (v as T[]).filter((x) => x && ok(x)) : fb)
         const employees = arr<Employee>(p.employees, current.employees, (x) => typeof x.id === 'string' && Array.isArray(x.permissions))
         const safeEmployees = activeOwners(employees).length ? employees : current.employees
@@ -562,6 +584,17 @@ export const useStore = create<State>()(
   ),
 )
 
-export const useActiveEmployee = () => useStore((s) => s.employees.find((e) => e.id === s.activeEmployeeId) ?? s.employees[0])
+export const useActiveEmployee = (): Employee | undefined =>
+  useStore((s) => (REMOTE ? s.me ?? undefined : s.employees.find((e) => e.id === s.activeEmployeeId) ?? s.employees[0]))
 export const can = (e: Employee | undefined, p: Permission) => hasPerm(e, p)
 export const useIsFnb = () => useStore((s) => isFnb(s.settings.businessType))
+
+if (REMOTE) {
+  // Mode Supabase: kosongkan data demo; seluruh data datang dari database setelah login.
+  useStore.setState({
+    products: [], categories: [], categoryRows: [], tables: [], transactions: [], movements: [], customers: [], employees: [], promotions: [],
+    orders: [], attendance: [], activeEmployeeId: '',
+    settings: { ...useStore.getState().settings, businessType: 'toko' },
+  })
+  installRemote(useStore)
+}

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useCartTotals, useMoney } from '@/hooks/useMoney'
 import { calcChange, quickCashOptions } from '@/lib/calc'
 import { formatNumber, parseMoney } from '@/lib/format'
+import { REMOTE } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store/useStore'
 import type { PaymentMethod } from '@/types'
@@ -72,6 +73,7 @@ export default function Payment() {
   const [cashText, setCashText] = useState('')
   const [step, setStep] = useState<'pilih' | 'qris' | 'proses'>('pilih')
   const [touched, setTouched] = useState(false)
+  const [cardType, setCardType] = useState<'debit' | 'credit'>('debit')
   const busy = useRef(false) // pencegah klik ganda
   const [deadline, setDeadline] = useState<number | null>(null)
   const [done, setDone] = useState(false)
@@ -83,10 +85,10 @@ export default function Payment() {
   const quick = quickCashOptions(totals.total)
   const lines = cart.map((l) => ({ l, p: products.find((x) => x.id === l.productId) })).filter((x) => x.p)
 
-  const finish = (m: PaymentMethod, paid: number) => {
+  const finish = async (m: PaymentMethod, paid: number) => {
     if (busy.current) return
     busy.current = true
-    const r = checkout(m, paid)
+    const r = await checkout(m, paid, { cardType })
     if (!r.ok) {
       busy.current = false
       setStep('pilih')
@@ -226,6 +228,16 @@ export default function Payment() {
                   <p className="text-sm text-muted-foreground">
                     Ini simulasi mesin EDC. Aplikasi tidak membaca atau menyimpan data kartu. Tekan Konfirmasi Pembayaran untuk mensimulasikan persetujuan.
                   </p>
+                  {REMOTE && (
+                    <div role="radiogroup" aria-label="Jenis kartu" className="mt-3 flex gap-2">
+                      {(['debit', 'credit'] as const).map((t) => (
+                        <button key={t} type="button" role="radio" aria-checked={cardType === t} onClick={() => setCardType(t)}
+                          className={cn('press h-10 rounded-md border px-4 text-sm font-medium', cardType === t ? 'border-primary bg-accent font-semibold' : 'border-border hover:bg-secondary')}>
+                          {t === 'debit' ? 'Debit' : 'Kredit'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
               {method === 'QRIS' && (

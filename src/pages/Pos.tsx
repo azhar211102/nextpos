@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useCartTotals, useMoney } from '@/hooks/useMoney'
 import { formatNumber, parseMoney } from '@/lib/format'
+import { REMOTE } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store/useStore'
 
@@ -91,7 +92,7 @@ export default function Pos() {
   }
 
   const countOf = (id: string) => cart.find((l) => l.productId === id)?.qty ?? 0
-  const TABS: { id: Tab; label: string }[] = [{ id: 'favorit', label: 'Favorit' }, { id: 'katalog', label: 'Katalog' }, { id: 'bebas', label: 'Nominal Bebas' }]
+  const TABS = ([{ id: 'favorit', label: 'Favorit' }, { id: 'katalog', label: 'Katalog' }, { id: 'bebas', label: 'Nominal Bebas' }] as { id: Tab; label: string }[]).filter((t) => !(REMOTE && t.id === 'bebas')) // item bebas tidak ada di database
 
   return (
     <div className="mx-auto max-w-[1500px] md:grid md:grid-cols-[minmax(0,1fr)_350px] md:items-start md:gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">

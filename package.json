@@ -8,8 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview --port 4173",
-    "test": "playwright test",
-    "test:db": "node --test supabase/tests/db.test.mjs"
+    "test": "node scripts/test-demo.mjs",
+    "test:db": "node --test supabase/tests/db.test.mjs",
+    "test:demo": "node scripts/test-demo.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

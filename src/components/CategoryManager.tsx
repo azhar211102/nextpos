@@ -18,8 +18,9 @@ export function CategoryManager({ open, onOpenChange }: { open: boolean; onOpenC
   const [draft, setDraft] = useState('')
   const [err, setErr] = useState('')
 
-  const report = (r: { ok: boolean; error?: string }, ok: string) => {
-    if (!r.ok) { setErr(r.error ?? 'Gagal.'); return false }
+  const report = async (p: unknown, ok: string): Promise<boolean> => {
+    const r = (await p) as { ok: boolean; error?: string } | void
+    if (r && !r.ok) { setErr(r.error ?? 'Gagal.'); return false }
     setErr(''); toast.success(ok); return true
   }
 
@@ -30,7 +31,7 @@ export function CategoryManager({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogTitle>Kelola Kategori</DialogTitle>
           <DialogDescription>Kategori dipakai di katalog kasir dan filter produk.</DialogDescription>
         </DialogHeader>
-        <form className="flex gap-2" noValidate onSubmit={(e) => { e.preventDefault(); if (report(addCategory(name), `Kategori ${name.trim()} ditambahkan.`)) setName('') }}>
+        <form className="flex gap-2" noValidate onSubmit={(e) => { e.preventDefault(); void report(addCategory(name), `Kategori ${name.trim()} ditambahkan.`).then((ok) => ok && setName('')) }}>
           <Input aria-label="Nama kategori baru" placeholder="Nama kategori baru" value={name} onChange={(e) => { setName(e.target.value); setErr('') }} className="h-10" />
           <Button type="submit" className="h-10 px-4 font-semibold">Tambah</Button>
         </form>
@@ -42,8 +43,8 @@ export function CategoryManager({ open, onOpenChange }: { open: boolean; onOpenC
               <li key={c} className="flex items-center gap-2 px-3 py-2 text-sm">
                 {editing === c ? (
                   <>
-                    <Input aria-label={`Nama baru untuk ${c}`} autoFocus value={draft} onChange={(e) => { setDraft(e.target.value); setErr('') }} onKeyDown={(e) => e.key === 'Enter' && report(renameCategory(c, draft), 'Kategori diubah.') && setEditing(null)} className="h-8" />
-                    <Button size="icon" variant="ghost" aria-label="Simpan nama" onClick={() => report(renameCategory(c, draft), 'Kategori diubah.') && setEditing(null)}><Check className="size-4" /></Button>
+                    <Input aria-label={`Nama baru untuk ${c}`} autoFocus value={draft} onChange={(e) => { setDraft(e.target.value); setErr('') }} onKeyDown={(e) => e.key === 'Enter' && void report(renameCategory(c, draft), 'Kategori diubah.').then((ok) => ok && setEditing(null))} className="h-8" />
+                    <Button size="icon" variant="ghost" aria-label="Simpan nama" onClick={() => void report(renameCategory(c, draft), 'Kategori diubah.').then((ok) => ok && setEditing(null))}><Check className="size-4" /></Button>
                     <Button size="icon" variant="ghost" aria-label="Batal ubah" onClick={() => { setEditing(null); setErr('') }}><X className="size-4" /></Button>
                   </>
                 ) : (
@@ -51,7 +52,7 @@ export function CategoryManager({ open, onOpenChange }: { open: boolean; onOpenC
                     <span className="flex-1 font-medium">{c}</span>
                     <span className="num text-xs text-muted-foreground">{count} produk</span>
                     <Button size="icon" variant="ghost" aria-label={`Ubah nama ${c}`} onClick={() => { setEditing(c); setDraft(c); setErr('') }}><Pencil className="size-4" /></Button>
-                    <Button size="icon" variant="ghost" aria-label={`Hapus kategori ${c}`} className="text-red-700 dark:text-red-400" onClick={() => report(deleteCategory(c), `Kategori ${c} dihapus.`)}><Trash2 className="size-4" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Hapus kategori ${c}`} className="text-red-700 dark:text-red-400" onClick={() => void report(deleteCategory(c), `Kategori ${c} dihapus.`)}><Trash2 className="size-4" /></Button>
                   </>
                 )}
               </li>

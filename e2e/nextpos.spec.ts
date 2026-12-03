@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { angka, pilih, tambah, transaksiTunai } from './helpers'
+import { angka, pilih, tambah, transaksiTunai, tungguLaporan } from './helpers'
 
 type W = { __print: number }
 const stubPrint = () => {
@@ -106,6 +106,7 @@ test.describe('Kasir', () => {
 test.describe('Pembayaran dan struk', () => {
   test('tunai: uang kurang, kembalian, struk, stok berkurang, dasbor dan riwayat terbarui', async ({ page }) => {
     await page.goto('/')
+    await tungguLaporan(page)
     const jumlah = page.getByText('Jumlah Transaksi').locator('xpath=following-sibling::p[1]')
     const jumlahAwal = angka(await jumlah.textContent())
     await page.goto('/kasir')
@@ -139,6 +140,7 @@ test.describe('Pembayaran dan struk', () => {
     await page.getByRole('tab', { name: 'Riwayat Perubahan' }).click()
     await expect(page.getByTestId('baris-riwayat-stok').first()).toContainText('Penjualan')
     await page.goto('/')
+    await tungguLaporan(page)
     const jumlahAkhir = angka(await jumlah.textContent())
     expect(jumlahAkhir).toBe(jumlahAwal + 1)
     await page.goto('/transaksi')

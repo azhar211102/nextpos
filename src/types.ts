@@ -18,6 +18,9 @@ export interface Product {
   active: boolean
   /** Muncul di tab Favorit kasir. */
   favorite?: boolean
+  /** Mode Supabase: id kategori dan path berkas di bucket product-images. */
+  categoryId?: string
+  imagePath?: string
   /** Gambar unggahan (data URL) — menggantikan ilustrasi bawaan. */
   image?: string
   art: ArtKind
@@ -97,6 +100,10 @@ export interface Transaction {
   refundedAt?: string
   refundReason?: string
   refundedBy?: string
+  /** Mode Supabase */
+  dbId?: string
+  cardType?: 'debit' | 'credit'
+  refundedTotal?: number
 }
 
 export type MovementType = 'Stok awal' | 'Penjualan' | 'Stok Masuk' | 'Stok Keluar' | 'Penyesuaian' | 'Pengembalian'
@@ -128,10 +135,14 @@ export interface Settings {
   lateTolerance: number
   /** Tidak dipakai lagi; kasir diambil dari karyawan aktif. */
   cashierName: string
+  /** Mode Supabase */
+  transactionNumberFormat?: string
+  logoPath?: string
+  cashierMaxDiscount?: number
 }
 
-export type Role = 'Pemilik' | 'Manajer' | 'Kasir' | 'Staf Gudang'
-export const ROLES: Role[] = ['Pemilik', 'Manajer', 'Kasir', 'Staf Gudang']
+export type Role = 'Pemilik' | 'Admin' | 'Manajer' | 'Kasir' | 'Staf Gudang'
+export const ROLES: Role[] = ['Pemilik', 'Admin', 'Manajer', 'Kasir', 'Staf Gudang']
 
 export const PERMISSIONS = [
   { id: 'ringkasan', label: 'Ringkasan' },
@@ -153,6 +164,7 @@ export type Permission = (typeof PERMISSIONS)[number]['id']
 
 export const ROLE_DEFAULTS: Record<Role, Permission[]> = {
   Pemilik: PERMISSIONS.map((p) => p.id),
+  Admin: PERMISSIONS.map((p) => p.id),
   Manajer: ['ringkasan', 'kasir', 'pesanan', 'produk', 'inventaris', 'transaksi', 'refund', 'laporan', 'pelanggan', 'absensi', 'absensi_kelola', 'promosi'],
   Kasir: ['kasir', 'pesanan', 'transaksi', 'pelanggan', 'absensi'],
   'Staf Gudang': ['produk', 'inventaris', 'absensi'],
@@ -175,6 +187,8 @@ export interface Customer {
   email: string
   note: string
   createdAt: string
+  /** Mode Supabase: pelanggan nonaktif tidak muncul di kasir. */
+  active?: boolean
 }
 
 export interface Promotion {
@@ -187,6 +201,9 @@ export interface Promotion {
   startDate: string // YYYY-MM-DD
   endDate: string
   active: boolean
+  /** Mode Supabase: berlaku untuk semua produk, atau hanya productIds. */
+  appliesToAll?: boolean
+  productIds?: string[]
 }
 
 export interface Table {

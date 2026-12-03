@@ -11,18 +11,9 @@ import { Switch } from '@/components/ui/switch'
 import { fileToThumbnail } from '@/lib/images'
 import { formatNumber, parseMoney } from '@/lib/format'
 import { useStore } from '@/store/useStore'
-import { type ArtKind, type Category, type Product } from '@/types'
-
-/** Ilustrasi bawaan menurut nama kategori (tebakan sederhana); foto unggahan menggantikannya. */
-function artFor(category: string): { art: ArtKind; color: string; accent: string } {
-  const c = category.toLowerCase()
-  if (/kopi|minum|jus|teh|susu/.test(c)) return { art: 'glass', color: '#9A6A45', accent: '#F4E6D4' }
-  if (/roti|kue|dessert|pencuci/.test(c)) return { art: 'cake', color: '#C98B4B', accent: '#4A2C1A' }
-  if (/camil|snack/.test(c)) return { art: 'chips', color: '#D8412F', accent: '#FFD66B' }
-  if (/utama|makan|nasi|lauk/.test(c)) return { art: 'plate', color: '#C77D3A', accent: '#FFF1DC' }
-  if (/harian|kebutuhan|rumah/.test(c)) return { art: 'sugar', color: '#E9E4D8', accent: '#C0392B' }
-  return { art: 'bread', color: '#C98B4B', accent: '#4A2C1A' }
-}
+import { act } from '@/lib/act'
+import { artFor } from '@/lib/art'
+import { type Category, type Product } from '@/types'
 
 interface Draft {
   name: string; sku: string; barcode: string; category: Category
@@ -68,7 +59,7 @@ export function ProductFormDialog({ product, open, onOpenChange }: { product: Pr
     return e
   }
 
-  const submit = (ev: React.FormEvent) => {
+  const submit = async (ev: React.FormEvent) => {
     ev.preventDefault()
     const e = validate()
     setErrors(e)
@@ -79,14 +70,13 @@ export function ProductFormDialog({ product, open, onOpenChange }: { product: Pr
       price: parseMoney(d.price), cost: parseMoney(d.cost), stock: Number(d.stock), minStock: Number(d.minStock),
       active: d.active, favorite: d.favorite, image: d.image,
     }
-    if (product) {
-      updateProduct(product.id, data)
-      toast.success(`${data.name} berhasil diubah.`)
-    } else {
-      addProduct({ ...data, ...base })
-      toast.success(`${data.name} berhasil ditambahkan.`)
-    }
-    onOpenChange(false)
+    setBusy(true)
+    const ok = await act(
+      product ? updateProduct(product.id, data) : addProduct({ ...data, ...base }),
+      product ? `${data.name} berhasil diubah.` : `${data.name} berhasil ditambahkan.`,
+    )
+    setBusy(false)
+    if (ok) onOpenChange(false)
   }
 
   const onFile = async (f?: File) => {

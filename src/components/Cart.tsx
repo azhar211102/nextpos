@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { useCartTotals, useMoney } from '@/hooks/useMoney'
 import { validateDiscount } from '@/lib/calc'
 import { promoApplies, promoLabel } from '@/lib/promo'
+import { REMOTE } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import { useIsFnb, useStore } from '@/store/useStore'
 import { ORDER_TYPE_LABEL, type DiscountType, type OrderType, type Transaction } from '@/types'
@@ -61,7 +62,7 @@ function CustomerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
   const current = useStore((s) => s.cartCustomerId)
   const setCartCustomer = useStore((s) => s.setCartCustomer)
   const [q, setQ] = useState('')
-  const list = customers.filter((c) => !q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase()) || c.phone.includes(q.trim()))
+  const list = customers.filter((c) => c.active !== false).filter((c) => !q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase()) || c.phone.includes(q.trim()))
   const pick = (id: string | null) => { setCartCustomer(id); onOpenChange(false); setQ('') }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -264,7 +265,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <QtyStepper productId={line.productId} qty={line.qty} max={line.custom ? 999 : p!.stock} name={name} />
-                      <button type="button" aria-label={`Catatan ${name}`} onClick={() => setNoteFor(line.productId)} className="press grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><MessageSquarePlus className="size-4" /></button>
+                      {!REMOTE && <button type="button" aria-label={`Catatan ${name}`} onClick={() => setNoteFor(line.productId)} className="press grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><MessageSquarePlus className="size-4" /></button>}
                     </div>
                     <p className="num text-sm font-bold">{rp(price * line.qty)}</p>
                   </div>
@@ -295,7 +296,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
         </dl>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <Button variant="outline" className="h-10 gap-1.5" disabled={cart.length === 0} onClick={onSave}><Save className="size-4" aria-hidden /> Simpan Pesanan</Button>
+          {!REMOTE && <Button variant="outline" className="h-10 gap-1.5" disabled={cart.length === 0} onClick={onSave}><Save className="size-4" aria-hidden /> Simpan Pesanan</Button>}
           <Button variant="outline" className="h-10 gap-1.5" disabled={cart.length === 0} onClick={() => setBillOpen(true)}><Printer className="size-4" aria-hidden /> Cetak Tagihan</Button>
         </div>
         <Button size="lg" disabled={cart.length === 0 || !!discError || !!promoError}
