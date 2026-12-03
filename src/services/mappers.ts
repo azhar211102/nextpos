@@ -58,6 +58,7 @@ export function explain(err: unknown): string {
     case 'LAST_OWNER': return 'Harus ada minimal satu Pemilik aktif.'
     case 'CANNOT_DEACTIVATE_SELF': return 'Anda tidak bisa menonaktifkan akun sendiri.'
     case 'ORGANIZATION_LIMIT': return 'Batas jumlah organisasi tercapai.'
+    case 'INVALID_BUSINESS_TYPE': return 'Jenis usaha tidak dikenal. Pilih Toko / Sembako, Kafe, atau Restoran.'
     case 'CATEGORY_STORE_MISMATCH': return 'Kategori tidak valid untuk toko ini.'
     case 'INVALID_RANGE': return 'Rentang tanggal tidak valid.'
   }
@@ -131,7 +132,7 @@ export function toSettings(r: Row): Settings {
     storeName: r.store_name as string, address: (r.address as string) ?? '', phone: (r.phone as string) ?? '',
     currency: r.currency as Settings['currency'], taxRate: num(r.tax_percentage), serviceRate: num(r.service_percentage),
     receiptNote: (r.receipt_footer as string) ?? '', lowStockThreshold: num(r.minimum_stock_threshold),
-    businessType: 'toko', shiftStart: '08:00', shiftEnd: '17:00', lateTolerance: 10, cashierName: '',
+    businessType: (['toko', 'kafe', 'resto'].includes(r.business_type as string) ? r.business_type : 'toko') as Settings['businessType'], shiftStart: '08:00', shiftEnd: '17:00', lateTolerance: 10, cashierName: '',
     transactionNumberFormat: r.transaction_number_format as string, logoPath: (r.logo_path as string | null) ?? undefined,
     cashierMaxDiscount: num(r.cashier_max_discount_percent),
   }

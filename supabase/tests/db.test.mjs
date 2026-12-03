@@ -411,3 +411,62 @@ test('Seluruh tabel publik memakai RLS dan tidak ada policy USING (true)', async
   const definers = await sys(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosecdef and not coalesce(p.proconfig::text like '%search_path=%', false)`)
   assert.deepEqual(definers.rows, [])
 })
+
+// ------------------------------------------------------------------ jenis usaha
+test('Jenis usaha: bawaan toko tanpa layanan; kafe/resto mulai dengan layanan 5%; jenis tidak sah ditolak', async () => {
+  const s1 = (await as(U.A, `select business_type, service_percentage from public.store_settings where store_id = $1`, [S1])).rows[0]
+  assert.equal(s1.business_type, 'toko')
+  assert.equal(Number(s1.service_percentage), 0)
+  const kafe = (await as(U.A, `select public.create_organization('Org Kafe', 'Kedai Satu', 'kafe') as r`)).rows[0].r.store_id
+  const resto = (await as(U.A, `select public.create_organization('Org Resto', 'Rumah Makan', 'resto') as r`)).rows[0].r.store_id
+  const k = (await as(U.A, `select business_type, service_percentage from public.store_settings where store_id = $1`, [kafe])).rows[0]
+  assert.equal(k.business_type, 'kafe')
+  assert.equal(Number(k.service_percentage), 5)
+  assert.equal((await as(U.A, `select business_type from public.store_settings where store_id = $1`, [resto])).rows[0].business_type, 'resto')
+  await rejects(as(U.A, `select public.create_organization('X', 'Y', 'bengkel')`), 'INVALID_BUSINESS_TYPE')
+  await rejects(as(U.A, `select public.create_organization('X', 'Y', null)`), 'INVALID_BUSINESS_TYPE')
+})
+
+test('Jenis usaha: hanya owner/admin yang boleh mengubah; toko memaksa layanan 0', async () => {
+  const kafe = (await as(U.A, `select public.create_organization('Org Ubah', 'Kedai Ubah', 'kafe') as r`)).rows[0].r.store_id
+  await as(U.A, 'select public.add_store_member($1, $2, $3)', [kafe, email('B'), 'cashier'])
+  // kasir tidak bisa mengubah (RLS menyaring baris → 0 baris berubah)
+  const denied = await as(U.B, `update public.store_settings set business_type = 'resto' where store_id = $1 returning store_id`, [kafe])
+  assert.equal(denied.rows.length, 0)
+  // organisasi lain pun tidak
+  assert.equal((await as(U.D, `update public.store_settings set business_type = 'resto' where store_id = $1 returning store_id`, [kafe])).rows.length, 0)
+  // pemilik bisa ganti ke resto dan menyetel layanan
+  await as(U.A, `update public.store_settings set business_type = 'resto', service_percentage = 7 where store_id = $1`, [kafe])
+  assert.equal(Number((await as(U.A, `select service_percentage from public.store_settings where store_id = $1`, [kafe])).rows[0].service_percentage), 7)
+  // kembali ke toko → layanan otomatis 0 walau klien mengirim nilai lain
+  await as(U.A, `update public.store_settings set business_type = 'toko', service_percentage = 9 where store_id = $1`, [kafe])
+  assert.equal(Number((await as(U.A, `select service_percentage from public.store_settings where store_id = $1`, [kafe])).rows[0].service_percentage), 0)
+  // nilai di luar daftar ditolak oleh constraint
+  await assert.rejects(as(U.A, `update public.store_settings set business_type = 'bengkel' where store_id = $1`, [kafe]))
+})
+
+test('Produk contoh mengikuti jenis usaha, dan checkout kafe menagih layanan di server', async () => {
+  const kafe = (await as(U.F, `select public.create_organization('Org Kafe 2', 'Kopi Senja', 'kafe') as r`)).rows[0].r.store_id
+  const resto = (await as(U.F, `select public.create_organization('Org Resto 2', 'Warung Nusantara', 'resto') as r`)).rows[0].r.store_id
+  const toko = (await as(U.F, `select public.create_organization('Org Toko 2', 'Toko Sembako', 'toko') as r`)).rows[0].r.store_id
+  assert.equal((await as(U.F, 'select public.load_demo_products($1) as n', [kafe])).rows[0].n, 10)
+  assert.equal((await as(U.F, 'select public.load_demo_products($1) as n', [resto])).rows[0].n, 10)
+  assert.equal((await as(U.F, 'select public.load_demo_products($1) as n', [toko])).rows[0].n, 10)
+  const names = async (s) => (await as(U.F, 'select name from public.products where store_id = $1', [s])).rows.map((r) => r.name)
+  assert.ok((await names(kafe)).includes('Americano'))
+  assert.ok((await names(resto)).includes('Soto Ayam'))
+  assert.ok((await names(toko)).includes('Indomie Goreng'))
+  // memuat ulang tidak menggandakan
+  assert.equal((await as(U.F, 'select public.load_demo_products($1) as n', [kafe])).rows[0].n, 0)
+  // kafe: 2 × Americano 18.000 = 36.000; layanan 5% = 1.800; pajak 11% × 37.800 = 4.158
+  const americano = (await as(U.F, `select id from public.products where store_id = $1 and name = 'Americano'`, [kafe])).rows[0].id
+  const r = await checkout(U.F, kafe, items([americano, 2]), cash(100000))
+  assert.equal(Number(r.transaction.service_charge), 1800)
+  assert.equal(Number(r.transaction.tax), 4158)
+  assert.equal(Number(r.transaction.total), 41958)
+  // toko: tanpa layanan
+  const indomie = (await as(U.F, `select id from public.products where store_id = $1 and name = 'Indomie Goreng'`, [toko])).rows[0].id
+  const t = await checkout(U.F, toko, items([indomie, 2]), cash(20000))
+  assert.equal(Number(t.transaction.service_charge), 0)
+  assert.equal(Number(t.transaction.total), 7770)
+})

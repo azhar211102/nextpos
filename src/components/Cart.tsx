@@ -226,7 +226,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
               onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setCartCustomer(null) } }} className="grid size-5 place-items-center rounded hover:bg-secondary"><X className="size-3.5" /></span>
           )}
         </button>
-        {fnb && (
+        {fnb && !REMOTE && (
           <div className="grid grid-cols-2 gap-2">
             <SimpleSelect<OrderType> ariaLabel="Tipe pesanan" value={orderType} onChange={(v) => setOrderMeta({ orderType: v, tableId: v === 'dine-in' ? tableId : null })}
               options={(Object.keys(ORDER_TYPE_LABEL) as OrderType[]).map((k) => ({ value: k, label: ORDER_TYPE_LABEL[k] }))} className="h-9 w-full" size="sm" />

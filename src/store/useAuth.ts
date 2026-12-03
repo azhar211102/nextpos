@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { REMOTE } from '@/lib/supabase'
 import { authService, type Membership } from '@/services/auth.service'
 import { explain, memberAsEmployee } from '@/services/mappers'
+import type { BusinessType } from '@/types'
 import { useStore } from './useStore'
 
 type Status = 'init' | 'signedOut' | 'needsStore' | 'loading' | 'ready' | 'error'
@@ -18,7 +19,7 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<string | null>
   signUp: (email: string, password: string, name: string) => Promise<{ error?: string; needsConfirm?: boolean }>
   signOut: () => Promise<void>
-  createStore: (orgName: string, storeName: string, withDemo: boolean) => Promise<string | null>
+  createStore: (orgName: string, storeName: string, businessType: BusinessType, withDemo: boolean) => Promise<string | null>
   switchStore: (storeId: string) => Promise<void>
   retry: () => Promise<void>
 }
@@ -84,9 +85,9 @@ export const useAuth = create<AuthState>()((set, get) => {
       set({ status: 'signedOut', userId: null, memberships: [], activeStoreId: null })
     },
 
-    createStore: async (orgName, storeName, withDemo) => {
+    createStore: async (orgName, storeName, businessType, withDemo) => {
       try {
-        const storeId = await authService.createOrganization(orgName, storeName)
+        const storeId = await authService.createOrganization(orgName, storeName, businessType)
         if (withDemo) await authService.loadDemoProducts(storeId)
         await bootstrap(storeId)
         return null

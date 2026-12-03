@@ -52,8 +52,8 @@ RLS antarorganisasi dan antartoko, hak peran, checkout (harga/total tidak bisa d
 
 **Batas pengujian ini:** PGlite satu koneksi, jadi **concurrency nyata** (dua kasir bersamaan) belum teruji; perlindungannya mengandalkan `SELECT … FOR UPDATE` dan advisory lock standar PostgreSQL. Stub `auth`/`storage` meniru Supabase tetapi bukan Supabase sungguhan, sehingga uji pada project asli tetap diperlukan.
 
-## Langkah berikutnya (perlu akses Anda)
+## Jenis usaha
 
-1. Project Supabase (URL, publishable key, project ref) dan cara menerapkan migrasi.
-2. Integrasi frontend (auth, service layer, halaman) di branch `feat/supabase-backend`.
-3. Uji end-to-end Playwright terhadap Supabase, lalu deploy ke Vercel dan push ke `main`.
+Migrasi `20261203000005_business_type.sql` menambah `store_settings.business_type` (`toko` | `kafe` | `resto`, bawaan `toko`). Dipilih saat onboarding lewat `create_organization(p_org_name, p_store_name, p_business_type)` dan `create_store(..., p_business_type)`; hanya owner/admin yang bisa mengubahnya (policy `settings_update`). Trigger `store_settings_rules` memaksa `service_percentage = 0` untuk `toko`, sehingga checkout tidak pernah menagih layanan pada toko. `load_demo_products` memilih produk contoh menurut jenis usaha. Migrasi ini aman untuk project yang sudah berisi data.
+
+Belum ada tabel untuk meja, dapur, pesanan tersimpan, absensi, dan tipe pesanan; fitur itu tetap disembunyikan di mode Supabase.
