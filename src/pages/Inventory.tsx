@@ -24,11 +24,11 @@ function AdjustDialog({ product, onClose }: { product: Product; onClose: () => v
   const n = qty === '' ? NaN : Number(qty)
   const preview = Number.isInteger(n) ? (mode === 'masuk' ? product.stock + n : mode === 'keluar' ? product.stock - n : n) : null
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (qty === '' || !/^\d+$/.test(qty)) return setError('Masukkan jumlah berupa bilangan bulat ≥ 0.')
-    const r = adjustStock(product.id, mode, Number(qty), note)
-    if (!r.ok) return setError(r.error ?? 'Gagal menyesuaikan stok.')
+    const r = await adjustStock(product.id, mode, Number(qty), note)
+    if (r && !r.ok) return setError(r.error ?? 'Gagal menyesuaikan stok.')
     toast.success(`Stok ${product.name} diperbarui.`)
     onClose()
   }

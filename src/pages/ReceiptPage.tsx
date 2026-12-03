@@ -1,16 +1,32 @@
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CircleCheck, FilePlus2, Printer, ReceiptText } from 'lucide-react'
 import { EmptyState } from '@/components/common'
 import { Receipt } from '@/components/Receipt'
 import { Button } from '@/components/ui/button'
+import { REMOTE } from '@/lib/supabase'
+import { transactionsService } from '@/services/transactions.service'
 import { useStore } from '@/store/useStore'
+import type { Transaction } from '@/types'
 
 export default function ReceiptPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const fresh = (useLocation().state as { fresh?: boolean } | null)?.fresh
-  const tx = useStore((s) => s.transactions.find((t) => t.id === id))
+  const local = useStore((s) => s.transactions.find((t) => t.id === id))
+  const storeId = useStore((s) => s.activeStoreId)
+  // Supabase: struk yang belum ada di daftar yang dimuat diambil langsung dari database
+  const [fetched, setFetched] = useState<Transaction | null | undefined>(undefined)
+  useEffect(() => {
+    if (!REMOTE || local || !id || !storeId) return
+    let live = true
+    transactionsService.receipt({ number: id, storeId }).then((r) => live && setFetched(r)).catch(() => live && setFetched(null))
+    return () => { live = false }
+  }, [local, id, storeId])
+  const tx = local ?? fetched ?? undefined
+
   const settings = useStore((s) => s.settings)
+  if (REMOTE && !tx && fetched === undefined) return <div className="p-10 text-center text-sm text-muted-foreground" role="status">Memuat struk…</div>
 
   if (!tx) {
     return (

@@ -1,6 +1,9 @@
 # NEXTPOS — Sistem Kasir & Penjualan
 
-Aplikasi kasir (POS) dan back-office untuk **toko/sembako, kafe, dan restoran**, seluruh antarmuka berbahasa Indonesia. **Frontend-only**: semua data tersimpan di LocalStorage browser.
+Aplikasi kasir (POS) dan back-office untuk **toko/sembako, kafe, dan restoran**, seluruh antarmuka berbahasa Indonesia. Berjalan dalam dua mode:
+
+- **Mode Supabase** (produksi): login, data multi-toko, stok, transaksi, dan laporan disimpan di Supabase (Auth + Postgres + RLS + Storage). Aktif bila `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` terisi.
+- **Mode demo**: tanpa variabel itu, aplikasi berjalan sepenuhnya di browser (LocalStorage) dengan data contoh.
 
 ## Menjalankan
 
@@ -10,8 +13,19 @@ npm run dev        # http://localhost:5173
 npm run build      # tsc -b && vite build
 npm run lint
 npx playwright install chromium   # sekali saja
-npm test           # 77 uji E2E + aksesibilitas (terang dan gelap)
+npm test           # 77 uji E2E + aksesibilitas, mode demo (terang dan gelap)
+npm run test:db    # 24 uji skema/RLS/RPC (PGlite, tanpa jaringan)
 ```
+
+### Konfigurasi Supabase
+
+1. Salin `.env.example` ke `.env.local`, isi URL project dan **publishable key** (bukan service role).
+2. Terapkan `supabase/migrations/*.sql` berurutan (atau `supabase/apply-all.sql` di SQL Editor).
+3. Di Supabase → Authentication → URL Configuration, isi Site URL dan Redirect URLs (domain Vercel dan `http://localhost:5173`).
+4. Di Vercel, isi env var yang sama untuk Production dan Preview.
+
+Uji terhadap project Supabase asli (butuh `SUPABASE_ACCESS_TOKEN` hanya di environment proses; data uji dihapus otomatis):
+`npx playwright test -c playwright.remote.config.ts`. Detail arsitektur: [docs/BACKEND.md](./docs/BACKEND.md).
 
 ## Modul
 
@@ -49,6 +63,15 @@ e2e/            Playwright: nextpos, redesign, fnb, a11y
 ```
 
 ## Keterbatasan (penting)
+
+**Mode Supabase**
+
+- Fitur khusus F&B yang belum punya tabel (meja, dapur, pesanan tersimpan, absensi, nominal bebas, catatan item) **disembunyikan**; hanya tersedia di mode demo.
+- Undangan anggota lewat email membutuhkan Edge Function; saat ini anggota harus mendaftar lebih dulu, lalu ditambahkan berdasarkan email.
+- Konkurensi sungguhan (banyak kasir bersamaan) dijaga kunci baris dan advisory lock di RPC `checkout`, tetapi belum diuji beban.
+- Daftar transaksi memuat 300 terbaru; refund di UI hanya penuh (RPC mendukung parsial). Pembayaran kartu/QRIS tetap pencatatan manual, bukan gateway.
+
+**Mode demo**
 
 - Data **hanya** ada di browser dan perangkat ini; tidak tersinkron, tidak ada server/database.
 - **Absensi** memakai jam perangkat dan PIN. Tidak ada foto, lokasi, atau verifikasi biometrik, dan perangkat yang jamnya diubah akan mencatat jam yang salah. Cocok untuk satu terminal bersama di toko, bukan sebagai bukti kehadiran yang tahan manipulasi.

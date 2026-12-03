@@ -4,6 +4,7 @@ import { Eye, Printer, ReceiptText, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, MethodBadge, Pill, PageHeader, SimpleSelect } from '@/components/common'
 import { Receipt } from '@/components/Receipt'
+import { REMOTE } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -21,6 +22,8 @@ export default function Transactions() {
   const rp = useMoney()
   const wide = useMediaQuery('(min-width: 768px)')
   const transactions = useStore((s) => s.transactions)
+  const txTotal = useStore((s) => s.txTotal)
+  const loadMore = useStore((s) => s.loadMoreTransactions)
   const settings = useStore((s) => s.settings)
   const emp = useActiveEmployee()
   const refundTransaction = useStore((s) => s.refundTransaction)
@@ -148,6 +151,11 @@ export default function Transactions() {
             </ul>
             )}
 
+            {REMOTE && shown >= list.length && txTotal > transactions.length && (
+              <div className="border-t border-border p-4 text-center">
+                <Button variant="outline" className="h-10" onClick={() => void loadMore()}>Muat transaksi lebih lama ({formatNumber(txTotal - transactions.length)})</Button>
+              </div>
+            )}
             {shown < list.length && (
               <div className="border-t border-border p-4 text-center">
                 <Button variant="outline" className="h-10" onClick={() => setShown((n) => n + PAGE)}>Tampilkan Lebih Banyak ({formatNumber(list.length - shown)})</Button>
@@ -179,17 +187,17 @@ export default function Transactions() {
 
       <Dialog open={refunding} onOpenChange={setRefunding}>
         <DialogContent className="sm:max-w-md">
-          <form noValidate className="flex flex-col gap-4" onSubmit={(e) => {
+          <form noValidate className="flex flex-col gap-4" onSubmit={async (e) => {
             e.preventDefault()
             if (!live) return
-            const r = refundTransaction(live.id, reason)
-            if (!r.ok) return setReasonErr(r.error ?? 'Refund gagal.')
+            const r = await refundTransaction(live.id, reason)
+            if (r && !r.ok) return setReasonErr(r.error ?? 'Refund gagal.')
             toast.success(`${live.id} di-refund; stok dikembalikan.`)
             setRefunding(false)
           }}>
             <DialogHeader>
               <DialogTitle>Refund Transaksi</DialogTitle>
-              <DialogDescription>Simulasi: status berubah menjadi Dikembalikan dan stok barang ditambahkan kembali. Tidak ada uang yang diproses.</DialogDescription>
+              <DialogDescription>Status berubah menjadi Dikembalikan dan stok barang ditambahkan kembali. Pembayaran dikembalikan secara manual; aplikasi tidak memproses uang.</DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="alasan-refund">Alasan refund</Label>

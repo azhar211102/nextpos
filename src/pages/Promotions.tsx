@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Pencil, Plus, Tag, Trash2 } from 'lucide-react'
-import { toast } from 'sonner'
 import { ConfirmDialog, EmptyState, PageHeader, Pill, SimpleSelect } from '@/components/common'
+import { act } from '@/lib/act'
+import { REMOTE } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -26,6 +27,9 @@ const STATE_PILL: Record<PromoState, { tone: 'green' | 'blue' | 'slate'; label: 
 function PromoForm({ promo, onClose }: { promo: Promotion | null; onClose: () => void }) {
   const addPromotion = useStore((s) => s.addPromotion)
   const updatePromotion = useStore((s) => s.updatePromotion)
+  const allProducts = useStore((s) => s.products)
+  const [appliesAll, setAppliesAll] = useState(promo?.appliesToAll !== false)
+  const [picked, setPicked] = useState<string[]>(promo?.productIds ?? [])
   const today = dayKey(new Date())
   const [d, setD] = useState<Draft>({
     name: promo?.name ?? '', type: promo?.type ?? 'persen', value: promo ? String(promo.value) : '',
@@ -34,7 +38,7 @@ function PromoForm({ promo, onClose }: { promo: Promotion | null; onClose: () =>
   const [err, setErr] = useState<Errors>({})
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => { setD((x) => ({ ...x, [k]: v })); setErr((e) => ({ ...e, [k]: undefined })) }
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const er: Errors = {}
     const value = Number(d.value.replace(',', '.'))
@@ -44,12 +48,15 @@ function PromoForm({ promo, onClose }: { promo: Promotion | null; onClose: () =>
     if (!d.start) er.start = 'Tanggal mulai wajib diisi.'
     if (!d.end) er.end = 'Tanggal berakhir wajib diisi.'
     else if (d.start && d.end < d.start) er.end = 'Tanggal berakhir tidak boleh sebelum tanggal mulai.'
+    if (REMOTE && !appliesAll && picked.length === 0) er.start = er.start ?? 'Pilih minimal satu produk.'
     setErr(er)
     if (Object.keys(er).length) return
-    const data = { name: d.name.trim(), type: d.type, value, minSubtotal: parseMoney(d.min), startDate: d.start, endDate: d.end, active: d.active }
-    if (promo) { updatePromotion(promo.id, data); toast.success(`${data.name} berhasil diubah.`) }
-    else { addPromotion(data); toast.success(`${data.name} berhasil ditambahkan.`) }
-    onClose()
+    const data = { name: d.name.trim(), type: d.type, value, minSubtotal: parseMoney(d.min), startDate: d.start, endDate: d.end, active: d.active, appliesToAll: REMOTE ? appliesAll : true, productIds: REMOTE && !appliesAll ? picked : [] }
+    const ok = await act(
+      promo ? updatePromotion(promo.id, data) : addPromotion(data),
+      promo ? `${data.name} berhasil diubah.` : `${data.name} berhasil ditambahkan.`,
+    )
+    if (ok) onClose()
   }
   const e1 = (k: keyof Draft) => err[k] && <p id={`pr-e-${k}`} role="alert" className="text-xs text-red-700 dark:text-red-400">{err[k]}</p>
   return (
@@ -90,6 +97,22 @@ function PromoForm({ promo, onClose }: { promo: Promotion | null; onClose: () =>
               {e1('end')}
             </div>
           </div>
+          {REMOTE && (
+            <fieldset className="rounded-md border border-border p-3">
+              <legend className="px-1 text-sm font-semibold">Berlaku untuk</legend>
+              <div className="flex gap-4 text-sm">
+                <label className="flex items-center gap-2"><input type="radio" name="pr-scope" checked={appliesAll} onChange={() => setAppliesAll(true)} /> Semua produk</label>
+                <label className="flex items-center gap-2"><input type="radio" name="pr-scope" checked={!appliesAll} onChange={() => setAppliesAll(false)} /> Produk tertentu</label>
+              </div>
+              {!appliesAll && (
+                <ul className="mt-2 max-h-40 divide-y divide-border overflow-y-auto rounded border border-border text-sm">
+                  {allProducts.map((p) => (
+                    <li key={p.id}><label className="flex items-center gap-2 px-2 py-1.5"><input type="checkbox" checked={picked.includes(p.id)} onChange={() => setPicked((x) => (x.includes(p.id) ? x.filter((y) => y !== p.id) : [...x, p.id]))} /> {p.name}</label></li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+          )}
           <div className="flex items-center gap-3">
             <Switch id="pr-active" checked={d.active} onCheckedChange={(v) => set('active', v)} />
             <Label htmlFor="pr-active">Promo aktif</Label>
@@ -137,7 +160,7 @@ export default function Promotions() {
                       <td className="num px-3 py-3 text-right text-muted-foreground">{p.minSubtotal ? rp(p.minSubtotal) : '—'}</td>
                       <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatDate(`${p.startDate}T12:00`)} – {formatDate(`${p.endDate}T12:00`)}</td>
                       <td className="px-3 py-3"><Pill tone={st.tone}>{st.label}</Pill></td>
-                      <td className="px-3 py-3"><Switch checked={p.active} onCheckedChange={(v) => updatePromotion(p.id, { active: v })} aria-label={`Aktifkan ${p.name}`} /></td>
+                      <td className="px-3 py-3"><Switch checked={p.active} onCheckedChange={(v) => void act(updatePromotion(p.id, { active: v }))} aria-label={`Aktifkan ${p.name}`} /></td>
                       <td className="px-5 py-3">
                         <div className="flex justify-end gap-1">
                           <Button variant="ghost" size="icon" aria-label={`Ubah ${p.name}`} onClick={() => setForm({ promo: p })}><Pencil className="size-4" /></Button>
@@ -154,7 +177,7 @@ export default function Promotions() {
       </div>
       {form && <PromoForm key={form.promo?.id ?? 'baru'} promo={form.promo} onClose={() => setForm(null)} />}
       <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title={`Hapus ${del?.name ?? 'promo'}?`} description="Promo dihapus dan tidak bisa dipakai lagi di kasir." confirmLabel="Hapus" destructive
-        onConfirm={() => { if (del) { deletePromotion(del.id); toast.success(`${del.name} dihapus.`) } }} />
+        onConfirm={() => { if (del) void act(deletePromotion(del.id), `${del.name} dihapus.`) }} />
     </div>
   )
 }

@@ -31,3 +31,8 @@ export const hariIni = (offset = 0) => {
   d.setDate(d.getDate() + offset)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+
+/** Tunggu angka laporan/dasbor selesai dimuat (laporan sekarang asinkron). */
+export async function tungguLaporan(page: Page) {
+  await expect(page.getByRole('region', { name: 'Ringkasan angka' })).toHaveAttribute('aria-busy', 'false')
+}

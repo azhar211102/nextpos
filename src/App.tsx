@@ -1,7 +1,10 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell, Guard } from '@/components/layout/AppShell'
 import { Toaster } from '@/components/ui/sonner'
+import { REMOTE } from '@/lib/supabase'
+import { ErrorScreen, LoadingScreen, LoginPage, OnboardingPage } from '@/pages/Login'
+import { useAuth } from '@/store/useAuth'
 const Dashboard = lazy(() => import('@/pages/Dashboard'))
 import Pos from '@/pages/Pos'
 
@@ -13,16 +16,29 @@ const Transactions = lazy(() => import('@/pages/Transactions'))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Customers = lazy(() => import('@/pages/Customers'))
-const Employees = lazy(() => import('@/pages/Employees'))
+const Employees = lazy(() => (REMOTE ? import('@/pages/Members') : import('@/pages/Employees')))
 const Promotions = lazy(() => import('@/pages/Promotions'))
 const Orders = lazy(() => import('@/pages/Orders'))
 const Tables = lazy(() => import('@/pages/Tables'))
 const Kitchen = lazy(() => import('@/pages/Kitchen'))
 const Attendance = lazy(() => import('@/pages/Attendance'))
 
+/** Mode Supabase: tampilkan login/onboarding sampai sesi dan toko siap. Mode demo langsung masuk. */
+function AuthGate({ children }: { children: React.ReactNode }) {
+  const status = useAuth((s) => s.status)
+  const init = useAuth((s) => s.init)
+  useEffect(() => { init() }, [init])
+  if (!REMOTE) return <>{children}</>
+  if (status === 'init' || status === 'loading') return <LoadingScreen text="Memuat NEXTPOS…" />
+  if (status === 'signedOut') return <LoginPage />
+  if (status === 'needsStore') return <OnboardingPage />
+  if (status === 'error') return <ErrorScreen />
+  return <>{children}</>
+}
+
 export default function App() {
   return (
-    <>
+    <AuthGate>
       <BrowserRouter>
         <Suspense fallback={<div className="p-8 text-sm text-muted-foreground" role="status">Memuat…</div>}>
           <Routes>
@@ -49,6 +65,6 @@ export default function App() {
         </Suspense>
       </BrowserRouter>
       <Toaster position="top-right" />
-    </>
+    </AuthGate>
   )
 }

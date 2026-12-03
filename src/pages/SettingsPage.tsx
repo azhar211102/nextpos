@@ -1,7 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Coffee, Database, RotateCcw, Store, Trash2, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog, PageHeader, Panel, SimpleSelect } from '@/components/common'
+import { act } from '@/lib/act'
+import { REMOTE } from '@/lib/supabase'
+import { fileToThumbnail } from '@/lib/images'
+import { dataService } from '@/services/data.service'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,6 +24,7 @@ export default function SettingsPage() {
   const products = useStore((s) => s.products)
   const resetDemoData = useStore((s) => s.resetDemoData)
   const setBusinessType = useStore((s) => s.setBusinessType)
+  const loadDemoProducts = useStore((s) => s.loadDemoProducts)
   const [pendingType, setPendingType] = useState<BusinessType | null>(null)
   const clearTransactions = useStore((s) => s.clearTransactions)
   const txCount = useStore((s) => s.transactions.length)
@@ -30,12 +35,12 @@ export default function SettingsPage() {
   const [confirm, setConfirm] = useState<null | 'reset' | 'clear'>(null)
   const set = (k: keyof typeof d, v: string) => { setD((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })) }
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault()
     const er: Errors = {}
     if (!d.storeName.trim()) er.storeName = 'Nama toko wajib diisi.'
-    if (!d.address.trim()) er.address = 'Alamat toko wajib diisi.'
-    if (!d.phone.trim()) er.phone = 'Nomor telepon wajib diisi.'
+    if (!REMOTE && !d.address.trim()) er.address = 'Alamat toko wajib diisi.'
+    if (!d.phone.trim()) { if (!REMOTE) er.phone = 'Nomor telepon wajib diisi.' }
     else if (!/^[\d\s()+-]{6,20}$/.test(d.phone.trim())) er.phone = 'Nomor telepon tidak valid.'
     const tax = Number(d.taxRate.replace(',', '.'))
     if (d.taxRate.trim() === '' || !Number.isFinite(tax) || tax < 0 || tax > 100) er.taxRate = 'Pajak harus antara 0 dan 100.'
@@ -44,14 +49,16 @@ export default function SettingsPage() {
     if (!/^\d+$/.test(String(d.lateTolerance))) er.lateTolerance = 'Toleransi harus bilangan bulat ≥ 0.'
     if (!d.shiftStart || !d.shiftEnd) er.shiftStart = 'Jam masuk dan pulang wajib diisi.'
     else if (d.shiftEnd <= d.shiftStart) er.shiftEnd = 'Jam pulang harus setelah jam masuk.'
+    if (REMOTE && !/\{SEQ[0-9]?\}/.test(String(d.transactionNumberFormat ?? ''))) er.transactionNumberFormat = 'Format harus memuat {SEQ} atau {SEQ4} (nomor urut).'
     if (!/^\d+$/.test(d.lowStockThreshold)) er.lowStockThreshold = 'Batas stok harus bilangan bulat ≥ 0.'
     setErrors(er)
     if (Object.keys(er).length) return
-    updateSettings({
+    const ok = await act(updateSettings({
       storeName: d.storeName.trim(), address: d.address.trim(), phone: d.phone.trim(), currency: d.currency,
       taxRate: tax, serviceRate: svc, shiftStart: d.shiftStart, shiftEnd: d.shiftEnd, lateTolerance: Number(d.lateTolerance), receiptNote: d.receiptNote.trim(), lowStockThreshold: Number(d.lowStockThreshold),
-    })
-    toast.success('Pengaturan berhasil disimpan.')
+      ...(REMOTE ? { transactionNumberFormat: String(d.transactionNumberFormat ?? '') } : {}),
+    }), 'Pengaturan berhasil disimpan.')
+    void ok
   }
 
   const err = (k: keyof Settings) => errors[k] && <p id={`er-${k}`} role="alert" className="text-xs text-red-700 dark:text-red-400">{errors[k]}</p>
@@ -67,6 +74,7 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-[900px]">
       <PageHeader title="Pengaturan" description="Informasi toko dan aturan transaksi. Tersimpan di LocalStorage perangkat ini." />
       <form onSubmit={save} noValidate className="flex flex-col gap-4">
+        {REMOTE ? null : (
         <Panel title="Jenis Usaha">
           <div role="radiogroup" aria-label="Jenis usaha" className="grid gap-3 sm:grid-cols-3">
             {([
@@ -82,6 +90,9 @@ export default function SettingsPage() {
             ))}
           </div>
         </Panel>
+      )}
+
+        {REMOTE && <LogoPanel />}
 
         <Panel title="Informasi Toko">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -105,16 +116,17 @@ export default function SettingsPage() {
             </div>
             {inp('taxRate', 'Persentase Pajak (%)', { inputMode: 'decimal' })}
             {isFnb(saved.businessType) && inp('serviceRate', 'Biaya Layanan (%)', { inputMode: 'decimal' })}
+            {REMOTE && inp('transactionNumberFormat', 'Format Nomor Transaksi', { placeholder: 'TRX-{YYMMDD}-{SEQ4}' })}
             <div className="flex flex-col gap-1.5">
               {inp('lowStockThreshold', 'Batas Minimum Stok Bawaan', { inputMode: 'numeric' })}
               <div className="flex items-center gap-2">
                 <p className="flex-1 text-xs text-muted-foreground">Dipakai untuk produk baru.</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => {
+                {!REMOTE && <Button type="button" variant="outline" size="sm" onClick={() => {
                   const n = Number(d.lowStockThreshold)
                   if (!/^\d+$/.test(d.lowStockThreshold)) return setErrors({ lowStockThreshold: 'Batas stok harus bilangan bulat ≥ 0.' })
                   products.forEach((p) => updateProduct(p.id, { minStock: n }))
                   toast.success(`Stok minimum ${n} diterapkan ke ${products.length} produk.`)
-                }}>Terapkan ke semua produk</Button>
+                }}>Terapkan ke semua produk</Button>}
               </div>
             </div>
             <div className="sm:col-span-2 flex flex-col gap-1.5">
@@ -124,6 +136,7 @@ export default function SettingsPage() {
           </div>
         </Panel>
 
+        {REMOTE ? null : (
         <Panel title="Jam Kerja (Absensi)">
           <div className="grid gap-4 sm:grid-cols-3">
             {inp('shiftStart', 'Jam masuk', { type: 'time' })}
@@ -131,13 +144,20 @@ export default function SettingsPage() {
             {inp('lateTolerance', 'Toleransi terlambat (menit)', { inputMode: 'numeric' })}
           </div>
         </Panel>
+      )}
 
         <div className="flex justify-end">
           <Button type="submit" className="h-11 px-6 font-semibold">Simpan</Button>
         </div>
       </form>
 
-      <Panel title="Data" className="mt-4">
+      {REMOTE ? (
+        <Panel title="Data" className="mt-4">
+          <p className="text-sm text-muted-foreground">Data tersimpan di database Supabase (bukan di browser ini) dan tersedia di perangkat mana pun setelah masuk. Transaksi tidak bisa dihapus; gunakan refund.</p>
+          <div className="mt-4"><Button variant="outline" className="h-10" onClick={() => void act(loadDemoProducts(), 'Produk contoh dimuat.')}>Muat 10 Produk Contoh</Button></div>
+        </Panel>
+      ) : (
+        <Panel title="Data" className="mt-4">
         <div className="flex items-start gap-3 text-sm text-muted-foreground">
           <Database className="mt-0.5 size-4 shrink-0 text-sky" aria-hidden />
           <p>
@@ -150,6 +170,7 @@ export default function SettingsPage() {
           <Button variant="outline" className="h-10 gap-2" onClick={() => setConfirm('reset')}><RotateCcw className="size-4" aria-hidden /> Kembalikan Data Contoh</Button>
         </div>
       </Panel>
+      )}
 
       <Dialog open={!!pendingType} onOpenChange={(o) => !o && setPendingType(null)}>
         <DialogContent className="sm:max-w-md">
@@ -177,5 +198,37 @@ export default function SettingsPage() {
         description="Produk, stok, transaksi, dan pengaturan akan diganti dengan data contoh bawaan. Perubahan Anda akan hilang." confirmLabel="Kembalikan" destructive
         onConfirm={() => { resetDemoData(); toast.success('Data contoh dikembalikan.'); setTimeout(() => window.location.reload(), 400) }} />
     </div>
+  )
+}
+
+function LogoPanel() {
+  const path = useStore((st) => st.settings.logoPath)
+  const updateSettings = useStore((st) => st.updateSettings)
+  const [url, setUrl] = useState<string | undefined>()
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (path) void dataService.logoUrl(path).then((u) => live && setUrl(u))
+    return () => { live = false }
+  }, [path])
+  const pick = async (f?: File) => {
+    if (!f) return
+    setBusy(true)
+    try { await act(updateSettings({ logoPath: await fileToThumbnail(f, 400) }), 'Logo diperbarui.') } catch (e) { void act({ ok: false, error: e instanceof Error ? e.message : 'Gagal memproses gambar.' }) }
+    setBusy(false)
+  }
+  return (
+    <Panel title="Logo Toko">
+      <div className="flex items-center gap-4">
+        <div className="grid size-20 place-items-center overflow-hidden rounded-lg border border-border bg-secondary text-xs text-muted-foreground">
+          {path && url ? <img src={url} alt="Logo toko" className="size-full object-contain" /> : 'Belum ada'}
+        </div>
+        <div>
+          <Button type="button" variant="outline" className="h-10" disabled={busy} render={<label htmlFor="logo-file" />} nativeButton={false}>{path ? 'Ganti Logo' : 'Unggah Logo'}</Button>
+          <input id="logo-file" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+          <p className="mt-1.5 text-xs text-muted-foreground">JPG, PNG, atau WebP. Hanya Pemilik dan Admin yang dapat mengubah.</p>
+        </div>
+      </div>
+    </Panel>
   )
 }

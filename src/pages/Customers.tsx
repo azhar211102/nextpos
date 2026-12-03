@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Pencil, Plus, Search, ShoppingCart, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog, EmptyState, MethodBadge, PageHeader, Pill } from '@/components/common'
+import { act } from '@/lib/act'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -25,7 +26,7 @@ function CustomerForm({ customer, onClose }: { customer: Customer | null; onClos
   const [err, setErr] = useState<Errors>({})
   const set = (k: keyof Draft, v: string) => { setD((x) => ({ ...x, [k]: v })); setErr((e) => ({ ...e, [k]: undefined })) }
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const er: Errors = {}
     if (!d.name.trim()) er.name = 'Nama pelanggan wajib diisi.'
@@ -35,9 +36,11 @@ function CustomerForm({ customer, onClose }: { customer: Customer | null; onClos
     setErr(er)
     if (Object.keys(er).length) return
     const data = { name: d.name.trim(), phone: d.phone.trim(), email: d.email.trim(), note: d.note.trim() }
-    if (customer) { updateCustomer(customer.id, data); toast.success(`${data.name} berhasil diubah.`) }
-    else { addCustomer(data); toast.success(`${data.name} berhasil ditambahkan.`) }
-    onClose()
+    const ok = await act(
+      customer ? updateCustomer(customer.id, data) : addCustomer(data),
+      customer ? `${data.name} berhasil diubah.` : `${data.name} berhasil ditambahkan.`,
+    )
+    if (ok) onClose()
   }
   const f = (k: keyof Draft, label: string, props: React.ComponentProps<typeof Input> = {}) => (
     <div className="flex flex-col gap-1.5">
@@ -60,7 +63,7 @@ function CustomerForm({ customer, onClose }: { customer: Customer | null; onClos
             {f('email', 'Email', { type: 'email' })}
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="cu-note">Catatan</Label>
+            <Label htmlFor="cu-note">Alamat / catatan</Label>
             <Textarea id="cu-note" rows={2} value={d.note} onChange={(e) => set('note', e.target.value)} />
           </div>
           <DialogFooter>
@@ -203,7 +206,7 @@ export default function Customers() {
       {form && <CustomerForm key={form.customer?.id ?? 'baru'} customer={form.customer} onClose={() => setForm(null)} />}
       <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title={`Hapus ${del?.name ?? 'pelanggan'}?`}
         description="Profil pelanggan dihapus. Transaksi lama tetap tersimpan dengan nama pelanggan saat itu." confirmLabel="Hapus" destructive
-        onConfirm={() => { if (del) { deleteCustomer(del.id); setDetailId(null); toast.success(`${del.name} dihapus.`) } }} />
+        onConfirm={async () => { if (del && (await act(deleteCustomer(del.id), `${del.name} dihapus.`))) setDetailId(null) }} />
     </div>
   )
 }

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Package, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import { toast } from 'sonner'
 import { ConfirmDialog, Pill, EmptyState, PageHeader, SimpleSelect, StockBadge } from '@/components/common'
 import { CategoryManager } from '@/components/CategoryManager'
 import { ProductFormDialog } from '@/components/ProductForm'
 import { ProductArt } from '@/components/ProductArt'
+import { act } from '@/lib/act'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useMoney } from '@/hooks/useMoney'
@@ -21,6 +21,7 @@ export default function Products() {
   const categories = useStore((s) => s.categories)
   const deleteProduct = useStore((s) => s.deleteProduct)
   const [catOpen, setCatOpen] = useState(false)
+  const [shown, setShown] = useState(50)
   const [q, setQ] = useState('')
   const [cat, setCat] = useState<string>('semua')
   const [status, setStatus] = useState<string>('semua')
@@ -131,7 +132,7 @@ export default function Products() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {list.map((p) => (
+                  {list.slice(0, shown).map((p) => (
                     <tr key={p.id} className="hover:bg-secondary/40" data-testid="baris-produk">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
@@ -166,7 +167,7 @@ export default function Products() {
             </div>
           ) : (
             <ul className="divide-y divide-border">
-              {list.map((p) => (
+              {list.slice(0, shown).map((p) => (
                 <li key={p.id} className="flex gap-3 p-4" data-testid="baris-produk">
                   <ProductArt product={p} className="size-16 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -188,6 +189,11 @@ export default function Products() {
         )}
       </div>
 
+      {list.length > shown && (
+        <div className="mt-3 text-center">
+          <Button variant="outline" className="h-10" onClick={() => setShown((n) => n + 50)}>Tampilkan Lebih Banyak ({formatNumber(list.length - shown)})</Button>
+        </div>
+      )}
       <CategoryManager open={catOpen} onOpenChange={setCatOpen} />
       <ProductFormDialog key={form.key} product={form.product} open={form.open} onOpenChange={(o) => setForm((f) => ({ ...f, open: o }))} />
       <ConfirmDialog
@@ -198,10 +204,7 @@ export default function Products() {
         confirmLabel="Hapus"
         destructive
         onConfirm={() => {
-          if (del) {
-            deleteProduct(del.id)
-            toast.success(`${del.name} dihapus.`)
-          }
+          if (del) void act(deleteProduct(del.id), `${del.name} dihapus.`)
         }}
       />
     </div>

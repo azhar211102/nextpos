@@ -1,18 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Download } from 'lucide-react'
 import { toast } from 'sonner'
-import { MethodBadge, PageHeader, Panel } from '@/components/common'
+import { PageHeader, Panel, SimpleSelect } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useValidTransactions } from '@/hooks/useData'
 import { useMoney } from '@/hooks/useMoney'
+import { useReport } from '@/hooks/useReport'
 import { downloadCsv } from '@/lib/csv'
 import { dayKey, formatDate, formatNumber } from '@/lib/format'
-import { dailySeries, hourlySeries, kLabel, methodBreakdown } from '@/lib/stats'
+import { kLabel } from '@/lib/stats'
+import { REMOTE } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
+import { dataService } from '@/services/data.service'
 import { useStore } from '@/store/useStore'
-import { PAYMENT_LABEL, type PaymentMethod } from '@/types'
+import { PAYMENT_LABEL } from '@/types'
 
 const PRESETS = [
   { id: 'hari', label: 'Hari Ini' },
@@ -29,60 +31,60 @@ function presetRange(id: string): [string, string] {
   if (id === 'bulan') start.setDate(1)
   return [dayKey(start), dayKey(end)]
 }
+const ALL = '__semua'
 
 export default function Reports() {
   const rp = useMoney()
-  const valid = useValidTransactions()
-  const allTx = useStore((s) => s.transactions)
+  const transactions = useStore((s) => s.transactions)
   const products = useStore((s) => s.products)
+  const categories = useStore((s) => s.categories)
+  const categoryRows = useStore((s) => s.categoryRows)
+  const storeId = useStore((s) => s.activeStoreId)
   const [[from, to], setRange] = useState<[string, string]>(() => presetRange('7'))
   const [preset, setPreset] = useState<string>('7')
+  const [category, setCategory] = useState(ALL)
+  const [product, setProduct] = useState(ALL)
+  const [cashier, setCashier] = useState(ALL)
+  const [cashiers, setCashiers] = useState<{ value: string; label: string }[]>([])
+
+  // daftar kasir: anggota toko (Supabase) atau nama kasir pada transaksi (demo)
+  useEffect(() => {
+    let live = true
+    if (REMOTE && storeId) {
+      void dataService.members(storeId).then((m) => live && setCashiers(m.map((x) => ({ value: x.userId, label: x.name || 'Tanpa nama' }))))
+    } else {
+      setTimeout(() => live && setCashiers([...new Set(transactions.map((t) => t.cashier))].map((n) => ({ value: n, label: n }))), 0)
+    }
+    return () => { live = false }
+  }, [storeId, transactions])
 
   const rangeErr = from && to && from > to ? 'Tanggal awal tidak boleh setelah tanggal akhir.' : ''
-  const inRange = (iso: string) => { const k = dayKey(iso); return k >= from && k <= to }
-  const txs = useMemo(() => (rangeErr ? [] : valid.filter((t) => inRange(t.createdAt))), [valid, from, to, rangeErr]) // eslint-disable-line react-hooks/exhaustive-deps
-  const refunds = useMemo(() => (rangeErr ? [] : allTx.filter((t) => t.status === 'Dikembalikan' && inRange(t.createdAt))), [allTx, from, to, rangeErr]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const stats = useMemo(() => {
-    const costOf = new Map(products.map((p) => [p.id, p.cost]))
-    let subtotal = 0, discount = 0, tax = 0, total = 0, cost = 0
-    for (const t of txs) {
-      subtotal += t.subtotal; discount += t.discount; tax += t.tax; total += t.total
-      for (const i of t.items) cost += (costOf.get(i.productId) ?? 0) * i.qty
-    }
-    const profit = subtotal - discount - cost
-    return { subtotal, discount, tax, total, profit, count: txs.length, avg: txs.length ? total / txs.length : 0 }
-  }, [txs, products])
-
+  const catOptions = REMOTE ? categoryRows.map((c) => ({ value: c.id, label: c.name })) : categories.map((c) => ({ value: c, label: c }))
+  const params = rangeErr ? null : {
+    from, to,
+    categoryId: category === ALL ? undefined : category,
+    productId: product === ALL ? undefined : product,
+    cashierId: cashier === ALL ? undefined : cashier,
+  }
+  const { data, loading, error } = useReport(params)
   const days = rangeErr ? 0 : Math.round((new Date(`${to}T00:00`).getTime() - new Date(`${from}T00:00`).getTime()) / 86_400_000) + 1
-  const series = useMemo(
-    () => (days <= 1 ? hourlySeries(txs) : dailySeries(txs, new Date(`${to}T12:00`), Math.min(days, 92))),
-    [txs, to, days],
+
+  const series = useMemo(() => {
+    if (!data) return []
+    return data.series.map((x) => ({ label: data.unit === 'day' ? new Date(`${x.label}T12:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : x.label, value: x.value }))
+  }, [data])
+
+  const refunds = useMemo(
+    () => (rangeErr ? [] : transactions.filter((t) => t.status === 'Dikembalikan' && dayKey(t.createdAt) >= from && dayKey(t.createdAt) <= to)),
+    [transactions, from, to, rangeErr],
   )
 
-  const top = useMemo(() => {
-    const m = new Map<string, { name: string; qty: number; revenue: number }>()
-    for (const t of txs) for (const i of t.items) {
-      const x = m.get(i.productId) ?? { name: i.name, qty: 0, revenue: 0 }
-      x.qty += i.qty; x.revenue += i.qty * i.price
-      m.set(i.productId, x)
-    }
-    return [...m.values()].sort((a, b) => b.qty - a.qty).slice(0, 10)
-  }, [txs])
-
-  const byMethod = methodBreakdown(txs)
-  const methodRev = (m: PaymentMethod) => txs.filter((t) => t.method === m).reduce((s, t) => s + t.total, 0)
-  const byCashier = useMemo(() => {
-    const m = new Map<string, { count: number; total: number }>()
-    for (const t of txs) { const x = m.get(t.cashier) ?? { count: 0, total: 0 }; x.count++; x.total += t.total; m.set(t.cashier, x) }
-    return [...m.entries()].sort((a, b) => b[1].total - a[1].total)
-  }, [txs])
-
   const exportCsv = () => {
-    if (!txs.length) return toast.error('Tidak ada transaksi pada rentang ini.')
+    const rows = transactions.filter((t) => t.status === 'Berhasil' && dayKey(t.createdAt) >= from && dayKey(t.createdAt) <= to)
+    if (!rows.length) return toast.error('Tidak ada transaksi pada rentang ini.')
     downloadCsv(`laporan-penjualan-${from}-sd-${to}.csv`, [
       ['No. Transaksi', 'Tanggal', 'Waktu', 'Kasir', 'Pelanggan', 'Metode', 'Item', 'Subtotal', 'Diskon', 'Pajak', 'Total'],
-      ...txs.map((t) => [
+      ...rows.map((t) => [
         t.id, formatDate(t.createdAt), new Date(t.createdAt).toTimeString().slice(0, 5), t.cashier, t.customerName ?? '',
         PAYMENT_LABEL[t.method], t.items.reduce((n, i) => n + i.qty, 0), t.subtotal, t.discount, t.tax, t.total,
       ]),
@@ -91,11 +93,12 @@ export default function Reports() {
   }
 
   const kpis = [
-    { label: 'Total Penjualan', value: rp(stats.total) },
-    { label: 'Jumlah Transaksi', value: formatNumber(stats.count) },
-    { label: 'Rata-rata Transaksi', value: rp(stats.avg) },
-    { label: 'Estimasi Laba Kotor', value: rp(stats.profit), hint: 'Penjualan bersih dikurangi harga modal saat ini' },
+    { label: 'Total Penjualan', value: rp(data?.totalSales ?? 0) },
+    { label: 'Jumlah Transaksi', value: formatNumber(data?.transactionCount ?? 0) },
+    { label: 'Rata-rata Transaksi', value: rp(data?.averageTransaction ?? 0) },
+    { label: 'Estimasi Laba Kotor', value: rp(data?.grossProfit ?? 0), hint: REMOTE ? 'Penjualan bersih dikurangi harga modal saat transaksi' : 'Penjualan bersih dikurangi harga modal saat ini' },
   ]
+  const top = data?.topProducts ?? []
 
   return (
     <div className="mx-auto max-w-[1280px]">
@@ -118,15 +121,19 @@ export default function Reports() {
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">Sampai tanggal
           <Input type="date" value={to} min={from || undefined} onChange={(e) => { setPreset('kustom'); setRange([from, e.target.value]) }} className="h-10 w-[150px]" />
         </label>
+        <SimpleSelect ariaLabel="Filter kategori" value={category} onChange={(v) => { setCategory(v); setProduct(ALL) }} options={[{ value: ALL, label: 'Semua Kategori' }, ...catOptions]} />
+        <SimpleSelect ariaLabel="Filter produk" value={product} onChange={setProduct} options={[{ value: ALL, label: 'Semua Produk' }, ...products.filter((p) => category === ALL || p.categoryId === category || p.category === category).map((p) => ({ value: p.id, label: p.name }))]} />
+        <SimpleSelect ariaLabel="Filter kasir" value={cashier} onChange={setCashier} options={[{ value: ALL, label: 'Semua Kasir' }, ...cashiers]} />
         {rangeErr && <p role="alert" className="pb-2 text-sm text-red-700 dark:text-red-400">{rangeErr}</p>}
         {!rangeErr && <p className="pb-2 text-sm text-muted-foreground">{formatDate(`${from}T12:00`)} – {formatDate(`${to}T12:00`)}</p>}
       </div>
+      {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-400">{error}</p>}
 
-      <section aria-label="Ringkasan laporan" className="surface grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x">
+      <section aria-label="Ringkasan laporan" aria-busy={loading} className="surface grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x">
         {kpis.map((k, i) => (
           <div key={k.label} className={cn('p-5', i % 2 === 1 && 'sm:border-l sm:border-border xl:border-l-0', i >= 2 && 'sm:border-t sm:border-border xl:border-t-0')}>
             <p className="text-[13px] text-muted-foreground">{k.label}</p>
-            <p className="num mt-1.5 truncate text-[26px] leading-tight font-bold" data-testid={`kpi-${i}`}>{k.value}</p>
+            <p className={cn('num mt-1.5 truncate text-[26px] leading-tight font-bold', loading && 'opacity-50')} data-testid={`kpi-${i}`}>{k.value}</p>
             {k.hint && <p className="mt-1 text-xs text-muted-foreground">{k.hint}</p>}
           </div>
         ))}
@@ -141,7 +148,7 @@ export default function Reports() {
                   <CartesianGrid stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--input)' }} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} interval="preserveStartEnd" minTickGap={14} />
                   <YAxis tickLine={false} axisLine={false} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} tickFormatter={kLabel} width={52} />
-                  <Tooltip cursor={{ fill: 'var(--secondary)' }} contentStyle={{ background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 13 }} formatter={(v) => [rp(Number(v)), 'Penjualan']} />
+                  <Tooltip cursor={{ fill: 'var(--secondary)' }} contentStyle={{ background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 13, color: 'var(--popover-foreground)' }} formatter={(v) => [rp(Number(v)), 'Penjualan']} />
                   <Bar dataKey="value" fill="var(--chart-1)" radius={[3, 3, 0, 0]} isAnimationActive={false} maxBarSize={36} />
                 </BarChart>
               </ResponsiveContainer>
@@ -151,11 +158,11 @@ export default function Reports() {
 
         <Panel title="Rincian">
           <dl className="num flex flex-col gap-2 text-sm">
-            <div className="flex justify-between"><dt className="text-muted-foreground">Penjualan kotor</dt><dd>{rp(stats.subtotal)}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Diskon</dt><dd>- {rp(stats.discount)}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Pajak</dt><dd>{rp(stats.tax)}</dd></div>
-            <div className="flex justify-between border-t border-border pt-2 font-bold"><dt>Total penjualan</dt><dd>{rp(stats.total)}</dd></div>
-            <div className="mt-1 flex justify-between text-red-700 dark:text-red-400"><dt>Refund ({refunds.length} transaksi)</dt><dd data-testid="refund-total">- {rp(refunds.reduce((s, t) => s + t.total, 0))}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Penjualan kotor</dt><dd>{rp((data?.totalSales ?? 0) + (data?.discountTotal ?? 0) - (data?.taxTotal ?? 0))}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Diskon</dt><dd>- {rp(data?.discountTotal ?? 0)}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Pajak</dt><dd>{rp(data?.taxTotal ?? 0)}</dd></div>
+            <div className="flex justify-between border-t border-border pt-2 font-bold"><dt>Total penjualan</dt><dd>{rp(data?.totalSales ?? 0)}</dd></div>
+            <div className="mt-1 flex justify-between text-red-700 dark:text-red-400"><dt>Refund ({REMOTE ? 'nilai' : `${refunds.length} transaksi`})</dt><dd data-testid="refund-total">- {rp(REMOTE ? data?.refundTotal ?? 0 : refunds.reduce((s, t) => s + t.total, 0))}</dd></div>
           </dl>
         </Panel>
       </div>
@@ -173,10 +180,10 @@ export default function Reports() {
                 </tr></thead>
                 <tbody className="divide-y divide-border">
                   {top.map((p, i) => (
-                    <tr key={p.name} className="hover:bg-secondary/50">
+                    <tr key={p.productId} className="hover:bg-secondary/50">
                       <td className="num px-5 py-2.5 text-muted-foreground">{i + 1}</td>
                       <td className="px-3 py-2.5 font-medium">{p.name}</td>
-                      <td className="num px-3 py-2.5 text-right">{formatNumber(p.qty)} pcs</td>
+                      <td className="num px-3 py-2.5 text-right">{formatNumber(p.quantity)} pcs</td>
                       <td className="num px-5 py-2.5 text-right font-semibold">{rp(p.revenue)}</td>
                     </tr>
                   ))}
@@ -188,24 +195,26 @@ export default function Reports() {
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1">
           <Panel title="Metode Pembayaran">
-            <ul className="flex flex-col divide-y divide-border text-sm">
-              {(Object.keys(byMethod) as PaymentMethod[]).map((m) => (
-                <li key={m} className="flex items-center gap-2 py-2.5">
-                  <span className="flex-1"><MethodBadge method={m} /></span>
-                  <span className="num text-muted-foreground">{byMethod[m]} trx</span>
-                  <span className="num w-28 text-right font-semibold">{rp(methodRev(m))}</span>
-                </li>
-              ))}
-            </ul>
+            {(data?.paymentMethods.length ?? 0) === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">Belum ada pembayaran.</p> : (
+              <ul className="flex flex-col divide-y divide-border text-sm">
+                {data!.paymentMethods.map((m) => (
+                  <li key={m.method} className="flex items-center gap-2 py-2.5">
+                    <span className="flex-1 font-medium">{m.method}</span>
+                    <span className="num text-muted-foreground">{m.transactions} trx</span>
+                    <span className="num w-28 text-right font-semibold">{rp(m.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
           <Panel title="Penjualan per Kasir">
-            {byCashier.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">Belum ada data.</p> : (
+            {(data?.byCashier.length ?? 0) === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">Belum ada data.</p> : (
               <ul className="flex flex-col divide-y divide-border text-sm">
-                {byCashier.map(([name, v]) => (
-                  <li key={name} className="flex items-center gap-2 py-2.5">
-                    <span className="flex-1 font-medium">{name}</span>
-                    <span className="num text-muted-foreground">{v.count} trx</span>
-                    <span className="num w-28 text-right font-semibold">{rp(v.total)}</span>
+                {data!.byCashier.map((c) => (
+                  <li key={c.name} className="flex items-center gap-2 py-2.5">
+                    <span className="flex-1 font-medium">{c.name}</span>
+                    <span className="num text-muted-foreground">{c.transactions} trx</span>
+                    <span className="num w-28 text-right font-semibold">{rp(c.amount)}</span>
                   </li>
                 ))}
               </ul>
