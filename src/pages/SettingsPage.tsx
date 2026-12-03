@@ -39,8 +39,8 @@ export default function SettingsPage() {
     e.preventDefault()
     const er: Errors = {}
     if (!d.storeName.trim()) er.storeName = 'Nama toko wajib diisi.'
-    if (!d.address.trim()) er.address = 'Alamat toko wajib diisi.'
-    if (!d.phone.trim()) er.phone = 'Nomor telepon wajib diisi.'
+    if (!REMOTE && !d.address.trim()) er.address = 'Alamat toko wajib diisi.'
+    if (!d.phone.trim()) { if (!REMOTE) er.phone = 'Nomor telepon wajib diisi.' }
     else if (!/^[\d\s()+-]{6,20}$/.test(d.phone.trim())) er.phone = 'Nomor telepon tidak valid.'
     const tax = Number(d.taxRate.replace(',', '.'))
     if (d.taxRate.trim() === '' || !Number.isFinite(tax) || tax < 0 || tax > 100) er.taxRate = 'Pajak harus antara 0 dan 100.'

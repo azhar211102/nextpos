@@ -47,7 +47,7 @@ export function explain(err: unknown): string {
     case 'PROMO_NOT_APPLICABLE': return 'Promo tidak berlaku untuk produk di keranjang.'
     case 'DISCOUNT_CONFLICT': return 'Pilih promo atau diskon manual, tidak keduanya.'
     case 'DISCOUNT_TOO_LARGE': return 'Diskon melebihi subtotal belanja.'
-    case 'DISCOUNT_NOT_ALLOWED': return `Diskon manual untuk kasir maksimal ${detail || '10'}%.`
+    case 'DISCOUNT_NOT_ALLOWED': return `Diskon manual untuk kasir maksimal ${Number(detail) || 10}%.`
     case 'INVALID_DISCOUNT': return 'Diskon tidak valid.'
     case 'IDEMPOTENCY_KEY_REQUIRED': return 'Permintaan tidak valid. Muat ulang halaman.'
     case 'ALREADY_REFUNDED': return 'Transaksi ini sudah di-refund.'
