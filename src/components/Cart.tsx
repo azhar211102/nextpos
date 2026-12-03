@@ -174,6 +174,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
   const [discountOpen, setDiscountOpen] = useState(false)
   const [billOpen, setBillOpen] = useState(false)
   const [noteFor, setNoteFor] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
 
   const customer = customers.find((c) => c.id === customerId)
   const activeOrder = orders.find((o) => o.id === activeOrderId)
@@ -196,8 +197,11 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
     orderType: fnb ? orderType : undefined, tableName: tables.find((t) => t.id === tableId)?.name, orderNumber: activeOrder?.number,
   }
 
-  const onSave = () => {
-    const r = saveOrder()
+  const onSave = async () => {
+    if (saving) return
+    setSaving(true)
+    const r = await saveOrder()
+    setSaving(false)
     if (!r.ok) return toast.error(r.error)
     toast.success(fnb ? `Pesanan ${r.order.number} disimpan dan dikirim ke dapur.` : `Pesanan ${r.order.number} disimpan.`)
     onProceed?.()
@@ -226,7 +230,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
               onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setCartCustomer(null) } }} className="grid size-5 place-items-center rounded hover:bg-secondary"><X className="size-3.5" /></span>
           )}
         </button>
-        {fnb && !REMOTE && (
+        {fnb && (
           <div className="grid grid-cols-2 gap-2">
             <SimpleSelect<OrderType> ariaLabel="Tipe pesanan" value={orderType} onChange={(v) => setOrderMeta({ orderType: v, tableId: v === 'dine-in' ? tableId : null })}
               options={(Object.keys(ORDER_TYPE_LABEL) as OrderType[]).map((k) => ({ value: k, label: ORDER_TYPE_LABEL[k] }))} className="h-9 w-full" size="sm" />
@@ -265,7 +269,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <QtyStepper productId={line.productId} qty={line.qty} max={line.custom ? 999 : p!.stock} name={name} />
-                      {!REMOTE && <button type="button" aria-label={`Catatan ${name}`} onClick={() => setNoteFor(line.productId)} className="press grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><MessageSquarePlus className="size-4" /></button>}
+                      {(!REMOTE || fnb) && <button type="button" aria-label={`Catatan ${name}`} onClick={() => setNoteFor(line.productId)} className="press grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><MessageSquarePlus className="size-4" /></button>}
                     </div>
                     <p className="num text-sm font-bold">{rp(price * line.qty)}</p>
                   </div>
@@ -296,7 +300,7 @@ export function Cart({ onProceed, inSheet }: { onProceed?: () => void; inSheet?:
         </dl>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          {!REMOTE && <Button variant="outline" className="h-10 gap-1.5" disabled={cart.length === 0} onClick={onSave}><Save className="size-4" aria-hidden /> Simpan Pesanan</Button>}
+          <Button variant="outline" className="h-10 gap-1.5" disabled={cart.length === 0 || saving} onClick={onSave}><Save className="size-4" aria-hidden /> Simpan Pesanan</Button>
           <Button variant="outline" className="h-10 gap-1.5" disabled={cart.length === 0} onClick={() => setBillOpen(true)}><Printer className="size-4" aria-hidden /> Cetak Tagihan</Button>
         </div>
         <Button size="lg" disabled={cart.length === 0 || !!discError || !!promoError}

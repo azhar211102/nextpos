@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useMoney } from '@/hooks/useMoney'
+import { useOrdersSync } from '@/hooks/useOrdersSync'
+import { REMOTE } from '@/lib/supabase'
+import { act } from '@/lib/act'
 import { calcTotals } from '@/lib/calc'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -22,16 +25,17 @@ function TableForm({ table, onClose }: { table: Table | null; onClose: () => voi
   const [area, setArea] = useState(table?.area ?? tables[0]?.area ?? 'Utama')
   const [seats, setSeats] = useState(String(table?.seats ?? 4))
   const [err, setErr] = useState('')
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const n = Number(seats)
     if (!Number.isInteger(n) || n < 1 || n > 50) return setErr('Jumlah kursi harus 1–50.')
     if (table) {
       if (!name.trim()) return setErr('Nama meja wajib diisi.')
       if (tables.some((x) => x.id !== table.id && x.name.toLowerCase() === name.trim().toLowerCase())) return setErr('Nama meja sudah dipakai.')
-      updateTable(table.id, { name: name.trim(), area: area.trim() || 'Utama', seats: n })
+      const ok = await act(updateTable(table.id, { name: name.trim(), area: area.trim() || 'Utama', seats: n }))
+      if (!ok) return
     } else {
-      const r = addTable({ name, area, seats: n })
+      const r = await addTable({ name, area, seats: n })
       if (!r.ok) return setErr(r.error ?? 'Gagal menambah meja.')
     }
     toast.success(table ? 'Meja diperbarui.' : 'Meja ditambahkan.')
@@ -67,6 +71,9 @@ export default function Tables() {
   const resumeOrder = useStore((s) => s.resumeOrder)
   const setOrderMeta = useStore((s) => s.setOrderMeta)
   const deleteTable = useStore((s) => s.deleteTable)
+  useOrdersSync()
+  // Di database, hanya Pemilik/Admin/Manajer yang boleh mengelola meja; kasir hanya melihat dan membuka pesanan.
+  const canManage = !REMOTE || (emp ? ['Pemilik', 'Admin', 'Manajer'].includes(emp.role) : false)
   const [form, setForm] = useState<{ table: Table | null } | null>(null)
   const [del, setDel] = useState<Table | null>(null)
   const areas = [...new Set(tables.map((t) => t.area))]
@@ -86,7 +93,7 @@ export default function Tables() {
   return (
     <div className="mx-auto max-w-[1280px]">
       <PageHeader title="Meja" description={`${used} dari ${tables.length} meja terisi.`}
-        actions={<Button className="h-10 gap-2 px-4 font-semibold" onClick={() => setForm({ table: null })}><Plus className="size-4" aria-hidden /> Tambah Meja</Button>} />
+        actions={canManage ? <Button className="h-10 gap-2 px-4 font-semibold" onClick={() => setForm({ table: null })}><Plus className="size-4" aria-hidden /> Tambah Meja</Button> : undefined} />
       {tables.length === 0 ? (
         <div className="surface"><EmptyState icon={<Armchair className="size-5" />} title="Belum ada meja" description="Tambahkan meja agar pesanan makan di tempat bisa dikaitkan ke meja." /></div>
       ) : (
@@ -114,7 +121,7 @@ export default function Tables() {
                           <p className="mt-3 text-xs text-muted-foreground">Kosong</p>
                         )}
                       </button>
-                      {can(emp, 'pesanan') && !o && (
+                      {can(emp, 'pesanan') && canManage && !o && (
                         <div className="absolute right-1.5 bottom-1.5 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                           <button type="button" aria-label={`Ubah ${t.name}`} onClick={() => setForm({ table: t })} className="grid size-7 place-items-center rounded hover:bg-secondary"><Pencil className="size-3.5" /></button>
                           <button type="button" aria-label={`Hapus ${t.name}`} onClick={() => setDel(t)} className="grid size-7 place-items-center rounded text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"><Trash2 className="size-3.5" /></button>
@@ -130,7 +137,7 @@ export default function Tables() {
       )}
       {form && <TableForm key={form.table?.id ?? 'baru'} table={form.table} onClose={() => setForm(null)} />}
       <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title={`Hapus ${del?.name ?? 'meja'}?`} description="Meja dihapus dari denah." confirmLabel="Hapus" destructive
-        onConfirm={() => { if (del) { const r = deleteTable(del.id); if (r.ok) toast.success(`${del.name} dihapus.`); else toast.error(r.error) } }} />
+        onConfirm={async () => { if (del) { const r = await deleteTable(del.id); if (r.ok) toast.success(`${del.name} dihapus.`); else toast.error(r.error) } }} />
     </div>
   )
 }

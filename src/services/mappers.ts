@@ -2,7 +2,7 @@
 import { artFor } from '@/lib/art'
 import {
   ROLE_DEFAULTS,
-  type Customer, type Employee, type MovementType, type PaymentMethod, type Permission, type Product, type Promotion,
+  type CartLine, type Customer, type Discount, type Employee, type MovementType, type OpenOrder, type OrderStatus, type OrderType, type Table, type PaymentMethod, type Permission, type Product, type Promotion,
   type Role, type Settings, type StockMovement, type Transaction,
 } from '@/types'
 
@@ -13,7 +13,7 @@ export const ROLE_LABEL: Record<DbRole, Role> = { owner: 'Pemilik', admin: 'Admi
 export function permissionsFor(role: DbRole): Permission[] {
   const base = ROLE_DEFAULTS[ROLE_LABEL[role]]
   // fitur yang belum punya tabel di database disembunyikan pada mode Supabase
-  return base.filter((p) => !['pesanan', 'absensi', 'absensi_kelola'].includes(p))
+  return base.filter((p) => !['absensi', 'absensi_kelola'].includes(p))
 }
 
 export function memberAsEmployee(userId: string, name: string, role: DbRole): Employee {
@@ -61,8 +61,20 @@ export function explain(err: unknown): string {
     case 'INVALID_BUSINESS_TYPE': return 'Jenis usaha tidak dikenal. Pilih Toko / Sembako, Kafe, atau Restoran.'
     case 'CATEGORY_STORE_MISMATCH': return 'Kategori tidak valid untuk toko ini.'
     case 'INVALID_RANGE': return 'Rentang tanggal tidak valid.'
+    case 'TABLE_REQUIRED': return 'Pilih meja untuk pesanan makan di tempat.'
+    case 'TABLE_NOT_FOUND': return 'Meja tidak ditemukan.'
+    case 'TABLE_BUSY': return detail ? `Meja itu sedang dipakai pesanan ${detail}.` : 'Meja itu sedang dipakai pesanan lain.'
+    case 'TABLE_IN_USE': return 'Meja sedang dipakai pesanan terbuka.'
+    case 'INVALID_ORDER_TYPE': return 'Tipe pesanan tidak valid.'
+    case 'INVALID_STATUS': return 'Status pesanan tidak valid.'
+    case 'ORDER_NOT_FOUND': return 'Pesanan tidak ditemukan. Muat ulang halaman.'
+    case 'ORDER_NOT_OPEN': return 'Pesanan ini sudah dibayar atau dibatalkan.'
+    case 'ORDER_NOT_IN_KITCHEN': return 'Pesanan ini belum dikirim ke dapur.'
+    case 'DISCOUNT_INVALID': return 'Diskon tidak valid.'
   }
   if (e.code === '23505') {
+    if (/restaurant_tables_name/i.test(msg + detail)) return 'Nama meja sudah dipakai.'
+    if (/orders_open_table/i.test(msg + detail)) return 'Meja itu sedang dipakai pesanan lain.'
     if (/sku/i.test(msg + detail)) return 'SKU sudah dipakai produk lain.'
     if (/barcode/i.test(msg + detail)) return 'Barcode sudah dipakai produk lain.'
     if (/phone/i.test(msg + detail)) return 'Nomor telepon sudah terdaftar.'
@@ -79,10 +91,17 @@ export function explain(err: unknown): string {
   return msg || 'Terjadi kesalahan. Coba lagi.'
 }
 
-export class ServiceError extends Error {}
+export class ServiceError extends Error {
+  /** Kode asli dari database (mis. ORDER_NOT_OPEN), bila ada. */
+  code?: string
+}
 /** Lempar ServiceError berpesan Indonesia bila hasil Supabase berisi error. */
 export function unwrap<T>(r: { data: T | null; error: unknown }): T {
-  if (r.error) throw new ServiceError(explain(r.error))
+  if (r.error) {
+    const err = new ServiceError(explain(r.error))
+    err.code = String((r.error as { message?: string }).message ?? '').split(':')[0].trim()
+    throw err
+  }
   return r.data as T
 }
 
@@ -185,6 +204,34 @@ export function toTransaction(t: TxnJoined, cashierName?: string, customerName?:
     cashier: cashierName ?? t.user_profiles?.full_name ?? '—',
     customerId: (t.customer_id as string | null) ?? undefined,
     customerName: customerName ?? t.customers?.name ?? undefined,
+    orderType: t.order_type ? OT_FROM_DB[t.order_type as string] : undefined,
+    tableName: (t.table_name as string | null) ?? undefined,
+    orderNumber: (t.order_number as string | null) ?? undefined,
+  }
+}
+
+// ---------------------------------------------------------------- meja & pesanan
+const OT_FROM_DB: Record<string, OrderType> = { dine_in: 'dine-in', take_away: 'take-away', delivery: 'delivery' }
+export const orderTypeToDb = (t: OrderType) => t.replace('-', '_')
+const ST_FROM_DB: Record<string, OrderStatus> = { new: 'Baru', preparing: 'Diproses', ready: 'Siap', served: 'Disajikan' }
+export const statusToDb = (s: OrderStatus) => ({ Baru: 'new', Diproses: 'preparing', Siap: 'ready', Disajikan: 'served' })[s]
+
+export function toTable(r: Row): Table {
+  return { id: r.id as string, name: r.name as string, area: (r.area as string) ?? 'Utama', seats: num(r.seats) }
+}
+
+/** Pesanan terbuka dari database. promos dipakai untuk memulihkan nilai promo agar total di keranjang sama dengan server. */
+export function toOrder(r: Row & { order_items?: Row[] }, promos: Promotion[]): OpenOrder {
+  const promo = r.promotion_id ? promos.find((p) => p.id === r.promotion_id) : undefined
+  let discount: Discount = { type: 'persen', value: 0 }
+  if (promo) discount = { type: promo.type, value: promo.value, promoId: promo.id }
+  else if (r.discount_type) discount = { type: r.discount_type === 'percent' ? 'persen' : 'nominal', value: num(r.discount_value) }
+  const lines: CartLine[] = (r.order_items ?? []).map((i) => ({ productId: i.product_id as string, qty: num(i.quantity), note: (i.note as string) || undefined }))
+  return {
+    id: r.id as string, number: r.order_number as string, orderType: OT_FROM_DB[r.order_type as string] ?? 'dine-in',
+    tableId: (r.table_id as string | null) ?? null, customerId: (r.customer_id as string | null) ?? null,
+    lines, discount, createdAt: r.created_at as string,
+    status: ST_FROM_DB[r.kitchen_status as string] ?? 'Baru', sentToKitchen: Boolean(r.sent_to_kitchen),
   }
 }
 

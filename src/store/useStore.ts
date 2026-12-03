@@ -18,7 +18,8 @@ import {
   type StockMovement, type Table, type Transaction,
 } from '@/types'
 
-export type CheckoutResult = { ok: true; transaction: Transaction } | { ok: false; error: string }
+export type SaveResult = { ok: true; order: OpenOrder } | { ok: false; error: string }
+export type CheckoutResult ={ ok: true; transaction: Transaction } | { ok: false; error: string }
 type Res = { ok: boolean; error?: string }
 
 type Ret = Res | void | Promise<Res | void>
@@ -44,6 +45,10 @@ export interface State {
   loadRemote: (storeId: string, me: Employee) => Promise<void>
   refreshRemote: () => Promise<void>
   loadMoreTransactions: () => Promise<void>
+  /** Muat ulang meja dan pesanan terbuka dari database (tidak berbuat apa-apa di mode demo). */
+  refreshOrders: () => Promise<void>
+  /** Hentikan langganan realtime (saat keluar). */
+  stopRemote: () => void
   loadDemoProducts: () => Promise<Res>
   orderSeq: { date: string; n: number }
 
@@ -66,14 +71,14 @@ export interface State {
   setOrderMeta: (m: { orderType?: OrderType; tableId?: string | null }) => void
   checkout: (method: PaymentMethod, received: number, opts?: { cardType?: 'debit' | 'credit' }) => CheckoutResult | Promise<CheckoutResult>
 
-  saveOrder: () => { ok: true; order: OpenOrder } | { ok: false; error: string }
+  saveOrder: () => SaveResult | Promise<SaveResult>
   resumeOrder: (id: string) => Res
-  cancelOrder: (id: string) => void
-  setOrderStatus: (id: string, status: OrderStatus) => void
+  cancelOrder: (id: string) => Ret
+  setOrderStatus: (id: string, status: OrderStatus) => Ret
 
-  addTable: (t: Omit<Table, 'id'>) => Res
-  updateTable: (id: string, patch: Partial<Table>) => void
-  deleteTable: (id: string) => Res
+  addTable: (t: Omit<Table, 'id'>) => Res | Promise<Res>
+  updateTable: (id: string, patch: Partial<Table>) => Ret
+  deleteTable: (id: string) => Res | Promise<Res>
 
   refundTransaction: (id: string, reason: string) => Ret
 
@@ -146,6 +151,8 @@ export const useStore = create<State>()(
       loadRemote: async () => {},
       refreshRemote: async () => {},
       loadMoreTransactions: async () => {},
+      refreshOrders: async () => {},
+      stopRemote: () => {},
       loadDemoProducts: async () => ({ ok: false, error: 'Hanya tersedia dengan Supabase.' }),
 
       addToCart: (productId) => {
@@ -301,8 +308,8 @@ export const useStore = create<State>()(
         return { ok: true }
       },
 
-      cancelOrder: (id) => set({ orders: get().orders.filter((o) => o.id !== id), ...(get().activeOrderId === id ? CART_RESET : {}) }),
-      setOrderStatus: (id, status) => set({ orders: get().orders.map((o) => (o.id === id ? { ...o, status } : o)) }),
+      cancelOrder: (id) => { set({ orders: get().orders.filter((o) => o.id !== id), ...(get().activeOrderId === id ? CART_RESET : {}) }) },
+      setOrderStatus: (id, status) => { set({ orders: get().orders.map((o) => (o.id === id ? { ...o, status } : o)) }) },
 
       addTable: (t) => {
         const { tables } = get()
@@ -311,7 +318,7 @@ export const useStore = create<State>()(
         set({ tables: [...tables, { ...t, name: t.name.trim(), area: t.area.trim() || 'Utama', id: uid('t') }] })
         return { ok: true }
       },
-      updateTable: (id, patch) => set({ tables: get().tables.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),
+      updateTable: (id, patch) => { set({ tables: get().tables.map((t) => (t.id === id ? { ...t, ...patch } : t)) }) },
       deleteTable: (id) => {
         if (get().orders.some((o) => o.tableId === id)) return { ok: false, error: 'Meja sedang dipakai pesanan terbuka.' }
         set({ tables: get().tables.filter((t) => t.id !== id) })

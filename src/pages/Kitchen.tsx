@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { ChefHat } from 'lucide-react'
 import { EmptyState, PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
+import { useOrdersSync } from '@/hooks/useOrdersSync'
+import { act } from '@/lib/act'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store/useStore'
@@ -25,6 +27,7 @@ export default function Kitchen() {
   const tables = useStore((s) => s.tables)
   const setOrderStatus = useStore((s) => s.setOrderStatus)
   const [now, setNow] = useState(() => Date.now())
+  useOrdersSync(8_000) // dapur disegarkan lebih sering
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
   const queue = orders.filter((o) => o.sentToKitchen && o.status !== 'Disajikan').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 
@@ -58,7 +61,7 @@ export default function Kitchen() {
                           </li>
                         ))}
                       </ul>
-                      {col.next && <Button className="mt-3 h-9 w-full font-semibold" variant={col.status === 'Baru' ? 'default' : 'outline'} onClick={() => setOrderStatus(o.id, col.next!.to)}>{col.next.label}</Button>}
+                      {col.next && <Button className="mt-3 h-9 w-full font-semibold" variant={col.status === 'Baru' ? 'default' : 'outline'} onClick={() => void act(setOrderStatus(o.id, col.next!.to))}>{col.next.label}</Button>}
                     </li>
                   ))}
                   {items.length === 0 && <li className="px-1.5 py-6 text-center text-sm text-muted-foreground">Kosong</li>}

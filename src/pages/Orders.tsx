@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 import { ConfirmDialog, EmptyState, PageHeader, Pill } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { useMoney } from '@/hooks/useMoney'
+import { useOrdersSync } from '@/hooks/useOrdersSync'
+import { act } from '@/lib/act'
 import { calcTotals } from '@/lib/calc'
 import { formatTime } from '@/lib/format'
 import { can, useActiveEmployee, useIsFnb, useStore } from '@/store/useStore'
@@ -26,6 +28,7 @@ export default function Orders() {
   const resumeOrder = useStore((s) => s.resumeOrder)
   const cancelOrder = useStore((s) => s.cancelOrder)
   const [del, setDel] = useState<OpenOrder | null>(null)
+  useOrdersSync()
 
   const open = (o: OpenOrder) => {
     const r = resumeOrder(o.id)
@@ -81,7 +84,7 @@ export default function Orders() {
         )}
       </div>
       <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title={`Batalkan pesanan ${del?.number ?? ''}?`} description="Pesanan dihapus dari daftar dan dapur. Belum ada stok yang terpotong, jadi stok tidak berubah." confirmLabel="Batalkan Pesanan" destructive
-        onConfirm={() => { if (del) { cancelOrder(del.id); toast.success(`Pesanan ${del.number} dibatalkan.`) } }} />
+        onConfirm={async () => { if (del) await act(cancelOrder(del.id), `Pesanan ${del.number} dibatalkan.`) }} />
     </div>
   )
 }

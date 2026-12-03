@@ -6,6 +6,9 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 /** true = data dan login memakai Supabase. false = mode demo lokal (LocalStorage), tanpa backend. */
 export const REMOTE = Boolean(url && key)
 
+/** Pendaftaran mandiri dari halaman login. Mati secara bawaan: akun dibuat administrator. Aktifkan dengan VITE_ALLOW_SIGNUP=true. */
+export const ALLOW_SIGNUP = import.meta.env.VITE_ALLOW_SIGNUP === 'true'
+
 let client: SupabaseClient | null = null
 
 /** Klien Supabase (hanya publishable key; service role key TIDAK PERNAH ada di frontend). */

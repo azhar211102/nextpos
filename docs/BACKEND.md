@@ -56,4 +56,13 @@ RLS antarorganisasi dan antartoko, hak peran, checkout (harga/total tidak bisa d
 
 Migrasi `20261203000005_business_type.sql` menambah `store_settings.business_type` (`toko` | `kafe` | `resto`, bawaan `toko`). Dipilih saat onboarding lewat `create_organization(p_org_name, p_store_name, p_business_type)` dan `create_store(..., p_business_type)`; hanya owner/admin yang bisa mengubahnya (policy `settings_update`). Trigger `store_settings_rules` memaksa `service_percentage = 0` untuk `toko`, sehingga checkout tidak pernah menagih layanan pada toko. `load_demo_products` memilih produk contoh menurut jenis usaha. Migrasi ini aman untuk project yang sudah berisi data.
 
-Belum ada tabel untuk meja, dapur, pesanan tersimpan, absensi, dan tipe pesanan; fitur itu tetap disembunyikan di mode Supabase.
+Absensi dan nominal bebas belum punya tabel; fitur itu tetap disembunyikan di mode Supabase.
+
+## Meja, pesanan tersimpan, dan dapur
+
+Migrasi `20261203000006_orders_tables.sql` menambah `restaurant_tables`, `orders`, `order_items`, `order_counters`, serta kolom snapshot `order_type`, `table_name`, `order_number` pada `transactions`. `checkout()` tidak diubah.
+
+- **Hak:** meja dikelola owner/admin/manager (RLS); kasir hanya membaca. `orders`/`order_items` hanya bisa dibaca langsung; penulisan lewat RPC `save_order`, `set_order_status`, `cancel_order`, `checkout_order` (owner/admin/manager/cashier).
+- **Aturan di database:** satu meja satu pesanan terbuka (unique index parsial), nama meja unik per toko, meja dan produk harus milik toko yang sama, produk nonaktif ditolak, meja yang sedang dipakai tidak bisa dihapus.
+- **Bayar:** `checkout_order` mengunci baris pesanan lalu memanggil `checkout()` yang sama (harga, diskon, layanan, pajak, stok dihitung server), mengisi snapshot tipe/meja/nomor, dan menandai pesanan lunas dalam satu transaksi. Kunci idempotensi yang sama mengembalikan struk lama; kunci lain pada pesanan lunas ditolak. Batas diskon kasir tetap ditegakkan saat bayar.
+- **Dapur:** status `new → preparing → ready → served` disimpan di `orders.kitchen_status`; menambah item pada pesanan yang sudah di dapur mengembalikannya ke `new`. Tabel `orders` dan `restaurant_tables` masuk publikasi `supabase_realtime` (bila ada); klien juga menyegarkan lewat polling.

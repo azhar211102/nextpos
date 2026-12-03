@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useCartTotals, useMoney } from '@/hooks/useMoney'
+import { useOrdersSync } from '@/hooks/useOrdersSync'
 import { formatNumber, parseMoney } from '@/lib/format'
 import { REMOTE } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
@@ -53,6 +54,7 @@ function CustomItemForm() {
 export default function Pos() {
   const rp = useMoney()
   const wide = useMediaQuery('(min-width: 768px)')
+  useOrdersSync(30_000) // meja terisi di pemilih meja tetap akurat
   const products = useStore((s) => s.products)
   const categories = useStore((s) => s.categories)
   const cart = useStore((s) => s.cart)

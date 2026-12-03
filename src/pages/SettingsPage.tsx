@@ -77,9 +77,9 @@ export default function SettingsPage() {
         <Panel title="Jenis Usaha">
           <div role="radiogroup" aria-label="Jenis usaha" className="grid gap-3 sm:grid-cols-3">
             {([
-              ['toko', 'Toko / Sembako', REMOTE ? 'Barcode, stok barang, tanpa biaya layanan.' : 'Barcode, stok barang, tanpa meja.', Store],
-              ['kafe', 'Kafe', REMOTE ? 'Menu minuman dan makanan, biaya layanan.' : 'Meja, pesanan ke dapur, biaya layanan.', Coffee],
-              ['resto', 'Restoran', REMOTE ? 'Menu makanan dan minuman, biaya layanan.' : 'Denah meja bertingkat, dapur, tagihan.', Utensils],
+              ['toko', 'Toko / Sembako', 'Barcode, stok barang, tanpa meja.', Store],
+              ['kafe', 'Kafe', 'Meja, pesanan ke dapur, biaya layanan.', Coffee],
+              ['resto', 'Restoran', 'Denah meja bertingkat, dapur, tagihan.', Utensils],
             ] as const).map(([id, label, hint, Icon]) => (
               <button key={id} type="button" role="radio" aria-checked={saved.businessType === id} onClick={() => saved.businessType !== id && setPendingType(id)}
                 className={cn('press flex flex-col items-start gap-2 rounded-lg border p-4 text-left', saved.businessType === id ? 'border-primary bg-accent ring-1 ring-primary' : 'border-border hover:bg-secondary')}>
@@ -88,7 +88,7 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          {REMOTE && <p className="mt-3 text-xs text-muted-foreground">Kafe dan restoran memakai biaya layanan. Denah meja, layar dapur, dan pesanan tersimpan belum tersedia di versi online.</p>}
+          {REMOTE && <p className="mt-3 text-xs text-muted-foreground">Kafe dan restoran memakai biaya layanan, meja, dan layar dapur. Absensi dan nominal bebas belum tersedia di versi online.</p>}
         </Panel>
 
         {REMOTE && <LogoPanel />}

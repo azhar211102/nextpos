@@ -13,7 +13,7 @@ export default async function globalTeardown() {
     if (names.length) await admin.storage.from(b).remove(names)
   }
   await sql(`
-    truncate public.refund_items, public.refunds, public.payments, public.transaction_items, public.transactions,
+    truncate public.order_items, public.orders, public.order_counters, public.restaurant_tables, public.refund_items, public.refunds, public.payments, public.transaction_items, public.transactions,
       public.stock_movements, public.inventory_adjustments, public.promotion_products, public.promotions, public.customers,
       public.products, public.categories, public.store_counters, public.audit_logs, public.store_settings,
       public.store_members, public.stores, public.organizations cascade;

@@ -6,6 +6,7 @@ import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ALLOW_SIGNUP } from '@/lib/supabase'
 import { useAuth } from '@/store/useAuth'
 
 const TYPES = [
@@ -104,7 +105,7 @@ export function LoginPage() {
   }
 
   return (
-    <Shell title={mode === 'masuk' ? 'Masuk ke NEXTPOS' : 'Daftar akun NEXTPOS'} subtitle={mode === 'masuk' ? 'Gunakan akun yang diberikan pemilik toko atau akun Anda sendiri.' : 'Buat akun lalu daftarkan toko Anda.'}>
+    <Shell title={mode === 'masuk' ? 'Masuk ke NEXTPOS' : 'Daftar akun NEXTPOS'} subtitle={mode === 'masuk' ? (ALLOW_SIGNUP ? 'Gunakan akun yang diberikan pemilik toko atau akun Anda sendiri.' : 'Gunakan akun yang dibuatkan untuk Anda oleh administrator.') : 'Buat akun lalu daftarkan toko Anda.'}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         {mode === 'daftar' && <Field id="lg-name" label="Nama lengkap" autoComplete="name" value={name} error={errors.name} onChange={(e) => setName(e.target.value)} />}
         <Field id="lg-email" label="Email" type="email" autoComplete="email" value={email} error={errors.email} onChange={(e) => setEmail(e.target.value)} />
@@ -113,12 +114,16 @@ export function LoginPage() {
         {info && <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950/50 dark:text-green-300">{info}</p>}
         <Button type="submit" className="h-11 font-semibold" disabled={busy}>{busy ? 'Memproses…' : mode === 'masuk' ? 'Masuk' : 'Daftar'}</Button>
       </form>
-      <p className="mt-4 text-center text-sm text-muted-foreground">
-        {mode === 'masuk' ? 'Belum punya akun?' : 'Sudah punya akun?'}{' '}
-        <button type="button" className="font-semibold text-sky underline-offset-2 hover:underline" onClick={() => { setMode(mode === 'masuk' ? 'daftar' : 'masuk'); setFormError(''); setInfo(''); setErrors({}) }}>
-          {mode === 'masuk' ? 'Daftar' : 'Masuk'}
-        </button>
-      </p>
+      {ALLOW_SIGNUP ? (
+        <p className="mt-4 text-center text-sm text-muted-foreground">
+          {mode === 'masuk' ? 'Belum punya akun?' : 'Sudah punya akun?'}{' '}
+          <button type="button" className="font-semibold text-sky underline-offset-2 hover:underline" onClick={() => { setMode(mode === 'masuk' ? 'daftar' : 'masuk'); setFormError(''); setInfo(''); setErrors({}) }}>
+            {mode === 'masuk' ? 'Daftar' : 'Masuk'}
+          </button>
+        </p>
+      ) : (
+        <p className="mt-4 text-center text-sm text-muted-foreground">Belum punya akun? Hubungi administrator NEXTPOS untuk dibuatkan akun.</p>
+      )}
     </Shell>
   )
 }
