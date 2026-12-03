@@ -7,3 +7,6 @@ playwright-report
 *.log
 
 .vercel
+
+# izinkan contoh env
+!.env.example
