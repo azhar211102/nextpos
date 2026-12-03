@@ -398,8 +398,10 @@ test('pemilik: kafe — meja, pesanan ke dapur, bayar lewat pesanan; kasir hanya
   await page.goto('/dapur')
   const tiket = page.getByTestId('tiket-dapur')
   await expect(tiket).toContainText('2× Aqua 600ml')
+  const tersimpan = page.waitForResponse((r) => r.url().includes('/rpc/set_order_status') && r.ok()) // UI memperbarui seketika; tunggu database sebelum muat ulang
   await tiket.getByRole('button', { name: 'Mulai Masak' }).click()
   await expect(page.getByRole('region', { name: 'Kolom Diproses' }).getByTestId('tiket-dapur')).toHaveCount(1)
+  await tersimpan
   await page.reload()
   await expect(page.getByRole('region', { name: 'Kolom Diproses' }).getByTestId('tiket-dapur')).toHaveCount(1)
 
